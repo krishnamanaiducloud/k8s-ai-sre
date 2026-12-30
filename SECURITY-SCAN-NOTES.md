@@ -1,6 +1,6 @@
 # AI SRE 3.1.10 security review (cg)
 
-Image ID `sha256:c758ebeb56b94169a5b4031e646e76cbcadfb4f774e39de81ad273b43b3deb69` captured 2026-12-30T22:55:21.737434+00:00.
+Image ID `sha256:3ece3eb94b106c7ca3d3492208f76e40b6830b82b0a0756bc40e4031abbdff61` captured 2026-12-30T23:06:26.640319+00:00.
 
 The [assessment](security/3.1.10-cg.vex.json) binds each advisory to this local image ID and the five report hashes. The registry manifest digest is recorded separately at publication.
 

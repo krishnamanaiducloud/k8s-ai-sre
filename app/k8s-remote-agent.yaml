@@ -90,7 +90,6 @@ data:
   CLUSTER_REGION: "us-east-1"                                      # ← CHANGE THIS
   COLLECT_INTERVAL: "60"
   HEARTBEAT_INTERVAL: "30"
-  LOG_LEVEL: "INFO"
 ---
 # Secret — agent auth token (create with kubectl or your secrets manager)
 # kubectl -n ai-sre create secret generic ai-sre-agent-token --from-literal=AGENT_TOKEN=<your-token>
@@ -122,10 +121,28 @@ spec:
         app: ai-sre-remote-agent
     spec:
       serviceAccountName: ai-sre-remote-agent
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: health
+          emptyDir:
+            sizeLimit: 16Mi
       containers:
         - name: remote-agent
-          image: mohankrishna999/k8s-ai-remote-agent:3.1.10-hardened
+          image: docker.io/mohankrishna999/k8s-ai-remote-agent:3.1.10-hardened
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: health
+              mountPath: /tmp
           envFrom:
             - configMapRef:
                 name: ai-sre-remote-agent-config

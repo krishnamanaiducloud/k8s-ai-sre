@@ -107,3 +107,13 @@ def test_manifest_probes_match_packaged_commands():
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     for key, mode in [("livenessProbe", "live"), ("readinessProbe", "ready")]:
         assert container[key]["exec"]["command"] == ["python", "/app/remote_health.py", mode]
+
+    pod = deployment["spec"]["template"]["spec"]
+    security = pod["securityContext"]
+    assert security["runAsNonRoot"] and min(security["runAsUser"], security["runAsGroup"]) > 10000
+    assert security["seccompProfile"]["type"] == "RuntimeDefault"
+    context = container["securityContext"]
+    assert context["allowPrivilegeEscalation"] is False and context["readOnlyRootFilesystem"]
+    assert context["capabilities"]["drop"] == ["ALL"]
+    mount = next(m for m in container["volumeMounts"] if m["mountPath"] == "/tmp")
+    assert any(v["name"] == mount["name"] and "emptyDir" in v for v in pod["volumes"])

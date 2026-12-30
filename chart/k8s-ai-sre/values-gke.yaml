@@ -1,0 +1,19 @@
+# GKE profile: portable defaults with GCE PD CSI storage and optional gce ingress hints.
+# Layer with values-prod.yaml for production auth/persistence hardening.
+
+profile: gke
+platform:
+  target: gke
+
+persistence:
+  pvc:
+    storageClass: standard-rwo
+
+ingress:
+  enabled: false
+  className: gce
+  annotations:
+    kubernetes.io/ingress.class: gce
+
+networkPolicy:
+  enabled: false

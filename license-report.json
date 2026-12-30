@@ -1,0 +1,329 @@
+{
+  "generated_at": "2026-06-27T06:18:29.681798+00:00",
+  "policy": {
+    "disallowed": [
+      "AGPL",
+      "GPL",
+      "LGPL",
+      "SSPL",
+      "BUSL"
+    ],
+    "review": [
+      "unknown",
+      "missing"
+    ],
+    "notes": "Unknown/missing licenses are flagged for review. Disallowed licenses fail the audit."
+  },
+  "dependencies": [
+    {
+      "name": "react",
+      "version": "18",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://unpkg.com/react@18/umd/react.production.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "react-dom",
+      "version": "18",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://unpkg.com/react-dom@18/umd/react-dom.production.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "@babel/standalone",
+      "version": "7",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://unpkg.com/@babel/standalone/babel.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "tailwindcss",
+      "version": "browser",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://cdn.tailwindcss.com",
+      "status": "ok"
+    },
+    {
+      "name": "lucide-react",
+      "version": "latest",
+      "license": "ISC",
+      "source": "cdn",
+      "url": "https://unpkg.com/lucide-react/dist/lucide-react.js",
+      "status": "ok"
+    },
+    {
+      "name": "d3",
+      "version": "7",
+      "license": "ISC",
+      "source": "cdn",
+      "url": "https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "marked",
+      "version": "12",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://cdn.jsdelivr.net/npm/marked/marked.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "cytoscape",
+      "version": "3",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "dagre",
+      "version": "0.8",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://cdn.jsdelivr.net/npm/dagre@0.8.5/dist/dagre.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "cytoscape-dagre",
+      "version": "2",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "layout-base",
+      "version": "2",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "cose-base",
+      "version": "2",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "cytoscape-cose-bilkent",
+      "version": "4",
+      "license": "MIT",
+      "source": "cdn",
+      "url": "https://cdn.jsdelivr.net/npm/cytoscape-cose-bilkent@4.1.0/cytoscape-cose-bilkent.min.js",
+      "status": "ok"
+    },
+    {
+      "name": "fastapi",
+      "version": "0.136.3",
+      "license": "Intended Audience :: Information Technology",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "uvicorn",
+      "version": "0.47.0",
+      "license": "Development Status :: 4 - Beta",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "pydantic",
+      "version": "2.13.4",
+      "license": "Development Status :: 5 - Production/Stable",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "prometheus-client",
+      "version": "not-installed",
+      "license": "unknown",
+      "source": "python",
+      "installed": false,
+      "status": "review"
+    },
+    {
+      "name": "requests",
+      "version": "2.34.2",
+      "license": "Apache-2.0",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "urllib3",
+      "version": "2.7.0",
+      "license": "Environment :: Web Environment",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "beautifulsoup4",
+      "version": "not-installed",
+      "license": "unknown",
+      "source": "python",
+      "installed": false,
+      "status": "review"
+    },
+    {
+      "name": "cryptography",
+      "version": "not-installed",
+      "license": "unknown",
+      "source": "python",
+      "installed": false,
+      "status": "review"
+    },
+    {
+      "name": "PyJWT",
+      "version": "not-installed",
+      "license": "unknown",
+      "source": "python",
+      "installed": false,
+      "status": "review"
+    },
+    {
+      "name": "chromadb",
+      "version": "1.5.9",
+      "license": "Programming Language :: Python :: 3",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "sentence-transformers",
+      "version": "5.5.1",
+      "license": "Apache 2.0",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "torch",
+      "version": "2.12.0",
+      "license": "BSD-3-Clause",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "transformers",
+      "version": "5.9.0",
+      "license": "Apache 2.0 License",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "scikit-learn",
+      "version": "1.8.0",
+      "license": "Intended Audience :: Science/Research",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "numpy",
+      "version": "2.4.6",
+      "license": "Development Status :: 5 - Production/Stable",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "mcp",
+      "version": "not-installed",
+      "license": "unknown",
+      "source": "python",
+      "installed": false,
+      "status": "review"
+    },
+    {
+      "name": "pyyaml",
+      "version": "6.0.3",
+      "license": "MIT",
+      "source": "python",
+      "installed": true,
+      "status": "ok"
+    },
+    {
+      "name": "@babel/helper-string-parser",
+      "version": "7.29.7",
+      "license": "MIT",
+      "source": "node-dev",
+      "dev": true,
+      "status": "ok"
+    },
+    {
+      "name": "@babel/helper-validator-identifier",
+      "version": "7.29.7",
+      "license": "MIT",
+      "source": "node-dev",
+      "dev": true,
+      "status": "ok"
+    },
+    {
+      "name": "@babel/parser",
+      "version": "7.29.7",
+      "license": "MIT",
+      "source": "node-dev",
+      "dev": true,
+      "status": "ok"
+    },
+    {
+      "name": "@babel/types",
+      "version": "7.29.7",
+      "license": "MIT",
+      "source": "node-dev",
+      "dev": true,
+      "status": "ok"
+    }
+  ],
+  "findings": [
+    {
+      "name": "prometheus-client",
+      "license": "unknown",
+      "severity": "review",
+      "message": "License could not be confirmed locally."
+    },
+    {
+      "name": "beautifulsoup4",
+      "license": "unknown",
+      "severity": "review",
+      "message": "License could not be confirmed locally."
+    },
+    {
+      "name": "cryptography",
+      "license": "unknown",
+      "severity": "review",
+      "message": "License could not be confirmed locally."
+    },
+    {
+      "name": "PyJWT",
+      "license": "unknown",
+      "severity": "review",
+      "message": "License could not be confirmed locally."
+    },
+    {
+      "name": "mcp",
+      "license": "unknown",
+      "severity": "review",
+      "message": "License could not be confirmed locally."
+    }
+  ],
+  "summary": {
+    "total": 34,
+    "ok": 29,
+    "review": 5,
+    "disallowed": 0
+  }
+}

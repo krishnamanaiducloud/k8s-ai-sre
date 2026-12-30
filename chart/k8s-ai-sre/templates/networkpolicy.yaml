@@ -1,0 +1,127 @@
+{{- if .Values.networkPolicy.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "k8s-ai-sre.fullname" . }}
+  namespace: {{ include "k8s-ai-sre.namespace" . }}
+  labels:
+    {{- include "k8s-ai-sre.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "k8s-ai-sre.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if .Values.tests.enabled }}
+    # A podSelector alone limits this exception to the release namespace.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name | quote }}
+              app.kubernetes.io/component: connection-test
+      ports:
+        - port: {{ .Values.service.port }}
+          protocol: TCP
+    {{- end }}
+    # Allow traffic from configured namespaces (Prometheus scrape, UI access).
+    {{- range .Values.networkPolicy.ingressNamespaces }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+      ports:
+        - port: {{ $.Values.service.port }}
+          protocol: TCP
+    {{- end }}
+  egress:
+    {{- if .Values.networkPolicy.egress.dns }}
+    # DNS (kube-dns / CoreDNS)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    {{- end }}
+    {{- if .Values.networkPolicy.egress.kubernetesApi }}
+    {{- /* CNIs can evaluate Service traffic before or after address translation.
+           A namespace selector cannot identify a host-network API endpoint. */}}
+    {{- $targets := default (list) .Values.networkPolicy.egress.kubernetesApiTargets }}
+    {{- if not $targets }}
+      {{- $svc := lookup "v1" "Service" "default" "kubernetes" }}
+      {{- if $svc }}
+        {{- range $port := $svc.spec.ports }}
+          {{- if and (eq $port.protocol "TCP") (or (eq $port.name "https") (eq (int $port.port) 443)) }}
+            {{- range $ip := default (list $svc.spec.clusterIP) $svc.spec.clusterIPs }}
+              {{- $targets = append $targets (dict "ip" $ip "port" $port.port) }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+        {{- $slice := lookup "discovery.k8s.io/v1" "EndpointSlice" "default" "kubernetes" }}
+        {{- $serviceCount := len $targets }}
+        {{- if and $slice (eq (index $slice.metadata.labels "kubernetes.io/service-name") "kubernetes") }}
+          {{- range $port := $slice.ports }}
+            {{- if and (eq $port.protocol "TCP") (eq $port.name "https") }}
+              {{- range $endpoint := $slice.endpoints }}
+                {{- range $ip := $endpoint.addresses }}
+                  {{- $targets = append $targets (dict "ip" $ip "port" $port.port) }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+        {{- if or (eq $serviceCount 0) (eq $serviceCount (len $targets)) }}
+          {{- fail "Cannot discover the Kubernetes API Service and HTTPS backends. Set networkPolicy.egress.kubernetesApiTargets explicitly." }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- range $target := $targets }}
+      {{- $ip := required "Kubernetes API targets require ip" $target.ip }}
+      {{- $port := toString $target.port }}
+      {{- if or (not (regexMatch "^([0-9]{1,3}[.]){3}[0-9]{1,3}$|^[0-9a-fA-F]*:[0-9a-fA-F:]+$" $ip)) (not (regexMatch "^[1-9][0-9]{0,4}$" $port)) (gt (int $port) 65535) }}
+        {{- fail "Kubernetes API targets require a single IP address and a TCP port from 1 to 65535" }}
+      {{- end }}
+    - to:
+        - ipBlock:
+            cidr: {{ printf "%s/%s" $ip (ternary "128" "32" (contains ":" $ip)) | quote }}
+      ports:
+        - port: {{ $port }}
+          protocol: TCP
+    {{- end }}
+    {{- end }}
+    {{- with .Values.networkPolicy.egress.ollama }}
+    # Ollama LLM server
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .podLabel | nindent 14 }}
+      ports:
+        - port: 11434
+          protocol: TCP
+    {{- end }}
+    {{- with .Values.networkPolicy.egress.prometheus }}
+    # Prometheus
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .podLabel | nindent 14 }}
+      ports:
+        - port: 9090
+          protocol: TCP
+    {{- end }}
+    {{- with .Values.networkPolicy.egress.extra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end -}}

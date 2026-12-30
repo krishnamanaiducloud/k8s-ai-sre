@@ -1,0 +1,37 @@
+spec:
+  template:
+    metadata:
+      annotations:
+        k8s-ai-sre/rag-store-init: "linked-seed-before-start-v1"
+    spec:
+      initContainers:
+        - name: seed-rag-store
+          image: k8s-ai-agent:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+          env:
+            - name: RAG_STORE_PATH
+              value: /data/.k8s_sre_rag
+            - name: PYTHONPATH
+              value: /app
+          command:
+            - python
+          args:
+            - /patched-rag/rag_seed.py
+            - --force
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: rag-linked-seed
+              mountPath: /patched-rag
+      containers:
+        - name: agent
+          env:
+            - name: RAG_STORE_PATH
+              value: /data/.k8s_sre_rag
+      volumes:
+        - name: rag-linked-seed
+          configMap:
+            name: k8s-ai-sre-rag-linked-seed

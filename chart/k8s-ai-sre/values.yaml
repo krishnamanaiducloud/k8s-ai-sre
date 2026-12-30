@@ -1,0 +1,570 @@
+# ============================================================================
+# Default values for k8s-ai-sre.
+# For environment-specific overrides, copy this file to:
+#   values-dev.yaml, values-staging.yaml, values-prod.yaml
+# and use `helm install/upgrade ... -f values-<env>.yaml`.
+# ============================================================================
+
+# -- Namespace the chart will deploy into. If the namespace doesn't exist,
+# install with `--create-namespace`.
+namespaceOverride: ""
+nameOverride: ""
+fullnameOverride: ""
+
+# -- Install profile. Values files in this chart use the same idea as Istio
+# profiles: start from a safe default, then layer a named profile file.
+profile: default
+
+# -- Target platform. Templates stay Kubernetes-portable and only branch when
+# the platform genuinely requires it, such as OpenShift Route/SCC behavior.
+platform:
+  target: generic   # generic | dev | demo | minimal | ha | airgapped | kind | minikube | eks | aks | gke | openshift | rke | rke2 | k3s | rancher | baremetal | custom
+  notes: true
+
+commonLabels: {}
+commonAnnotations: {}
+podLabels: {}
+podAnnotations: {}
+
+image:
+  repository: docker.io/mohankrishna999/k8s-ai-agent
+  tag: "3.1.10"
+  digest: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# -- Number of agent replicas. Keep at 1 unless you use a distributed cache
+# (see the optional redis dependency in requirements.txt).
+replicaCount: 1
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: true
+
+rbac:
+  create: true
+  # cluster = full platform observability. namespace = safer single-namespace
+  # profile that cannot inspect cluster-scoped resources such as Nodes/PVs.
+  scope: cluster   # cluster | namespace
+  # Disabled by default for enterprise safety. Enable only with explicit
+  # customer approval because it grants Secret value read permissions.
+  readSecrets: false
+  extraRules: []
+
+deployment:
+  revisionHistoryLimit: 10
+  strategy: {}
+  terminationGracePeriodSeconds: 30
+  priorityClassName: ""
+  runtimeClassName: ""
+  schedulerName: ""
+  dnsPolicy: ClusterFirst
+  dnsConfig: {}
+  hostAliases: []
+  topologySpreadConstraints: []
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumeMounts: []
+  extraVolumes: []
+  initContainers: []
+  sidecars: []
+
+# -- Optional Secret in the release namespace containing PEM CA certificates.
+internalCA:
+  existingSecret: ""
+  key: ca.crt
+
+# -- Agent container configuration. These become env vars via the ConfigMap.
+config:
+  # LLM / Ollama
+  ollamaUrl: "http://ollama.ai.svc.cluster.local:11434/api/generate"
+  ollamaModel: "qwen3:8b"
+  generic:
+    ollamaModel: "qwen3:8b"
+    # Known profiles/definitions bypass the LLM. Unknown general questions
+    # receive enough time for a cold local model load plus a concise answer.
+    profileFastPath: true
+    maxInputChars: 4000
+    budgetSeconds: 120
+    repairEnabled: false
+    numPredict: 256
+    numCtx: 1536
+    readTimeout: 90
+    queueTimeout: 15
+    retries: 1
+    temperature: 0.0
+    llmEnabled: true
+    strictFacts: false
+  ollamaKeepAlive: "24h"
+  llm:
+    retries: 1
+    connectTimeout: 10
+    readTimeout: 20
+    totalBudget: 420
+    analyzeTimeout: 700
+    maxConcurrent: 1
+    numThread: 4
+    operationalEnabled: false
+    numPredict: 128
+    numCtx: 2048
+    dailyTokenBudget: 0   # 0 = unlimited
+    # Multi-LLM profile routing is additive. When enabled, one agent pod can
+    # route tasks to named model profiles such as generic, operational, code,
+    # and RAG. Profiles may share the same local Ollama model on small hosts.
+    routingEnabled: false
+    profileRoutingEnabled: false
+    defaultProfile: "default"
+    modelProfiles:
+      default:
+        provider: "ollama"
+        model: "qwen3:8b"
+        taskTypes: ["default", "quick_summary"]
+        description: "Default local Ollama profile."
+      operational:
+        provider: "ollama"
+        model: "qwen3:8b"
+        taskTypes: ["incident_rca", "kubernetes_rca", "remediation", "basic_kubernetes"]
+        description: "Evidence-grounded Kubernetes RCA profile."
+      generic:
+        provider: "ollama"
+        model: "qwen3:8b"
+        taskTypes: ["generic"]
+        description: "General assistant profile."
+      rag:
+        provider: "ollama"
+        model: "qwen3:8b"
+        taskTypes: ["rag", "large_document_analysis"]
+        description: "RAG-grounded synthesis profile."
+      code:
+        provider: "ollama"
+        model: "qwen3:8b"
+        taskTypes: ["code_generation"]
+        description: "Dockerfile, Helm, YAML, and code assistance profile."
+    taskProfileMap:
+      default: "default"
+      quick_summary: "default"
+      generic: "generic"
+      incident_rca: "operational"
+      kubernetes_rca: "operational"
+      remediation: "operational"
+      rag: "rag"
+      large_document_analysis: "rag"
+      code_generation: "code"
+    extraModels: []
+  externalLlm:
+    # Optional external LLM provider for narrative polish. Disabled by default
+    # so the product remains local/on-prem through Ollama unless explicitly
+    # approved. Store API keys in integrations.secret.externalLlmApiKey or an
+    # existing integrations Secret as EXTERNAL_LLM_API_KEY.
+    enabled: false
+    provider: "openai-compatible"  # openai-compatible, anthropic
+    baseUrl: ""
+    model: ""
+    requireApiKey: true
+    timeout: 45
+    maxTokens: 768
+    temperature: 0.0
+  # RAG / private runbook knowledge
+  rag:
+    storePath: "/data/rag"
+    collection: "sre_sops"
+    topK: 4
+    defaultProfile: "runbooks"
+    profiles:
+      runbooks:
+        collection: "sre_sops"
+        topK: 4
+        description: "SRE runbooks, Kubernetes references, and SOPs."
+      incidents:
+        collection: "sre_sops_incidents"
+        topK: 4
+        description: "Historical incident summaries and postmortems."
+      architecture:
+        collection: "sre_sops_architecture"
+        topK: 4
+        description: "Service ownership, architecture, and Backstage context."
+    autoSeed: false
+    confluence:
+      url: ""
+      user: ""
+      spaces: ""
+      labels: ""
+      pageIds: ""
+      cql: ""
+      maxPages: 500
+      chunkSize: 600
+      chunkOverlap: 120
+  # Logging
+  logFormat: "json"       # json | text
+  logLevel: "INFO"
+  # Browser/API access. Keep "*" only for local demos; production profiles
+  # should set explicit HTTPS origins.
+  corsAllowOrigins: "*"
+  # Enterprise audit trail. SQLite is used by default for local/pilot mode.
+  audit:
+    enabled: true
+    backend: "sqlite"       # sqlite | postgres
+    dbPath: "/data/audit.db"
+    # For PostgreSQL, create a Secret containing the database URL and set:
+    # databaseUrlSecretName: my-audit-postgres
+    # databaseUrlSecretKey: AUDIT_DATABASE_URL
+    databaseUrlSecretName: ""
+    databaseUrlSecretKey: "AUDIT_DATABASE_URL"
+    retentionDays: 90
+    strict: false
+    maxMetadataChars: 12000
+  # UI/product organization only. These flags do not remove backend routes.
+  features:
+    profile: "default"
+    mainEnabled: true
+    advancedEnabled: false
+    labsEnabled: false
+    overridesJson: "{}"
+  # Observability passthrough
+  prometheusUrl: "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+  prometheusTimeout: 10
+  lokiUrl: "http://loki.logging.svc.cluster.local:3100"
+  grafanaUrl: "http://kube-prometheus-stack-grafana.monitoring.svc.cluster.local"
+  grafanaTimeout: 10
+  jaegerUrl: ""
+  tempoUrl: "http://tempo.tracing.svc.cluster.local:3200"
+  otelCollectorUrl: "http://tempo.tracing.svc.cluster.local:4318"
+  otelExporterOtlpEndpoint: "http://tempo.tracing.svc.cluster.local:4318"
+  elastic:
+    url: ""
+    index: "logs-*,filebeat-*,k8s-*"
+    verifySsl: true
+  splunk:
+    url: ""
+    index: "main"
+    verifySsl: true
+  serviceMesh:
+    enabled: true
+  backstage:
+    # Optional Backstage developer portal integration. Store API tokens in
+    # integrations.secret.backstageToken or an existing integrations Secret as
+    # BACKSTAGE_TOKEN.
+    url: ""
+    catalogUrl: ""
+  # Built-in workload right-sizing. This is embedded in the agent and does
+  # not install an external right-sizing controller or VPA components.
+  rightSizing:
+    window: "2d"
+    step: "10m"
+    targetQuantile: 0.90
+    lowerQuantile: 0.50
+    upperQuantile: 0.95
+    cpuMargin: 0.15
+    memMargin: 0.15
+    minCpuM: 15
+    minMemMi: 50
+    namespaceLabel: "rightsizing.ai/enabled"
+    includeNamespaces: ""
+    excludeNamespaces: ""
+    excludeContainers: ""
+    cpuUsdPerCoreHour: 0.031
+    memUsdPerGbHour: 0.004
+  # Alertmanager auto-RCA
+  autoRcaEnabled: true
+  slackWebhookUrl: ""
+  teamsWebhookUrl: ""
+  pagerdutyRoutingKey: ""
+  servicenow:
+    instance: ""
+    url: ""
+    user: ""
+    password: ""
+    table: "incident"
+  # ML anomaly detection
+  anomaly:
+    enabled: true
+    contamination: 0.05
+    intervalSec: 300
+  # Auto-remediation (SAFE DEFAULTS - disabled + dry-run)
+  remediation:
+    enabled: false
+    dryRun: true
+    cooldownMin: 10
+    maxPerHour: 10
+    nsWhitelist: ""
+  # GitOps / ArgoCD
+  argocd:
+    url: ""
+    token: ""
+    enabled: true
+  # FinOps pricing
+  finops:
+    nodeCostUsdPerHour: 0.096
+    nodeCostMap: "{}"
+  # Auth - enable in prod; tokens must come from a Secret, not this ConfigMap.
+  auth:
+    enabled: false
+    readonlyOpen: true
+    sessionTtlSeconds: 28800
+    trustedProxyHeaders: false
+    defaultRole: viewer
+    rolePermissionsJson: "{}"
+    groupRoleMapJson: "{}"
+    routePoliciesJson: "[]"
+    oidc:
+      issuerUrl: ""
+      jwksUrl: ""
+      audience: ""
+      algorithms: "RS256"
+      usernameClaim: preferred_username
+      emailClaim: email
+      roleClaim: roles
+      groupsClaim: groups
+  # Rate limiting
+  rateLimit:
+    perIpPerMin: 60
+    perTokenPerMin: 120
+    burst: 20
+    exemptPaths: "/api/health,/metrics,/ui"
+  maxPromptChars: 4000
+  # Trivy CVE / SBOM scanner
+  trivy:
+    # Public pull-through mirror used when Docker Hub returns UNAUTHORIZED
+    # (most common cause: anonymous rate-limit on shared egress NAT).
+    # Set to "" to disable the fallback if your network forbids egress to Google.
+    dockerHubMirror: "mirror.gcr.io"
+    # Skip registry TLS verification (for self-signed certs). Keep false in prod.
+    insecure: false
+  security:
+    insecureDemoMode: false
+
+# -- Auth tokens for ADMIN_TOKEN / VIEWER_TOKEN. When enabled, these values
+# are loaded from a Kubernetes Secret. Leave both empty to have the chart
+# generate random tokens on first install (stored in `<release>-auth`).
+auth:
+  existingSecret: ""       # if set, chart will reference this secret instead
+  adminToken: ""           # only used if existingSecret is empty
+  viewerToken: ""
+  sessionSecret: ""
+  serviceTokensJson: "[]"
+
+# -- Optional integration Secret. Prefer existingSecret in production.
+# If createSecret=true, the chart creates `<release>-integrations` with only
+# the non-empty values below and injects it into the app container.
+integrations:
+  existingSecret: ""
+  createSecret: false
+  secret:
+    prometheusToken: ""
+    grafanaToken: ""
+    grafanaUser: ""
+    grafanaPass: ""
+    argocdToken: ""
+    elasticApiKey: ""
+    elasticUser: ""
+    elasticPass: ""
+    splunkToken: ""
+    splunkUser: ""
+    splunkPass: ""
+    confluenceUser: ""
+    confluenceToken: ""
+    externalLlmApiKey: ""
+    slackWebhookUrl: ""
+    teamsWebhookUrl: ""
+    pagerdutyRoutingKey: ""
+    servicenowUser: ""
+    servicenowPassword: ""
+    backstageToken: ""
+
+resources:
+  requests:
+    cpu: "200m"
+    memory: "256Mi"
+  limits:
+    cpu: "1"
+    memory: "1Gi"
+
+# -- Readiness / liveness probes. Override timing for slow clusters.
+probes:
+  startup:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 10
+    failureThreshold: 18
+  readiness:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 10
+    failureThreshold: 3
+  liveness:
+    initialDelaySeconds: 15
+    periodSeconds: 30
+    timeoutSeconds: 15
+    failureThreshold: 3
+
+service:
+  type: ClusterIP
+  port: 8000
+  annotations: {}
+  labels: {}
+  appProtocol: http
+  loadBalancerIP: ""
+  loadBalancerSourceRanges: []
+  externalTrafficPolicy: ""
+  internalTrafficPolicy: ""
+  # Optional NodePort for the UI (mirrors ui.yaml's 30800 NodePort)
+  uiNodePort:
+    enabled: false
+    port: 30800
+    annotations: {}
+
+# -- PodDisruptionBudget. Set minAvailable: 0 to disable.
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# -- Pod-level settings.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false   # trivy needs a writable cache under /home/sre
+  capabilities:
+    drop: [ALL]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# -- Emptydir storage for /data. Switch to persistentVolumeClaim in prod
+# if you want incident/anomaly/synthetic history to survive pod restarts.
+persistence:
+  type: emptyDir   # emptyDir | pvc
+  pvc:
+    size: 5Gi
+    storageClass: ""    # "" = default storage class
+    accessMode: ReadWriteOnce
+
+# -- NetworkPolicy. When enabled, egress is restricted to the listed targets.
+networkPolicy:
+  enabled: false
+  # Allow ingress from every pod in these namespaces by default.
+  ingressNamespaces: ["monitoring", "ai"]
+  # Egress allow-list (applied only when networkPolicy.enabled=true)
+  egress:
+    dns: true
+    kubernetesApi: true
+    # Empty uses live Helm lookup of the default/kubernetes Service and EndpointSlice.
+    # For offline rendering, restricted installers or custom control planes, supply
+    # the Service IP and every API backend as exact host addresses with TCP ports.
+    # Example: [{ip: "10.96.0.1", port: 443}, {ip: "192.0.2.8", port: 6443}]
+    kubernetesApiTargets: []
+    ollama:
+      namespace: ai
+      podLabel: { app: ollama }
+    prometheus:
+      namespace: monitoring
+      podLabel: { app.kubernetes.io/name: prometheus }
+    extra: []
+
+# -- Prometheus Operator integrations.
+metrics:
+  podMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+    labels:
+      release: prometheus   # match kube-prometheus-stack default selector
+  prometheusRule:
+    enabled: true
+    labels:
+      release: prometheus
+# -- Ingress. Enable to expose the UI via a domain.
+ingress:
+  enabled: false
+  className: ''
+  annotations: {}
+  hosts:
+    - host: ai-sre.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# -- OpenShift Route. Disabled by default so the chart remains portable.
+openshift:
+  enabled: false
+  randomUidCompatible: false
+  scc:
+    createRoleBinding: false
+    name: restricted-v2
+  route:
+    enabled: false
+    host: ""
+    annotations: {}
+    tls:
+      enabled: true
+      termination: edge
+      insecureEdgeTerminationPolicy: Redirect
+
+# -- HPA. Only useful with replicas > 1 and a shared cache (redis).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 75
+  targetMemoryUtilizationPercentage: 80
+
+# -- Bundled Ollama deployment. Disabled by default for production/public
+# vulnerability posture. Enable in local/demo profiles or point config.ollamaUrl
+# at an external hardened Ollama service.
+ollama:
+  enabled: false
+  image:
+    repository: ollama/ollama
+    tag: "0.32.5"
+    digest: "sha256:4dea9fb511947e24a84237bb636b0203abcb2ff0d3fbc7b4ff865deb91362131"
+    pullPolicy: IfNotPresent
+  numParallel: 2
+  maxLoadedModels: 1
+  gpuEnabled: false
+  readinessProbe: true
+  resources:
+    requests:
+      cpu: '500m'
+      memory: '2Gi'
+    limits:
+      cpu: '4'
+      memory: '8Gi'
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: ''
+  modelPull:
+    enabled: true
+    # Warm the model after pulling so the first UI question does not pay the
+    # full cold-load cost. Warmup failure is reported but does not fail Helm.
+    warmupEnabled: true
+    warmupTimeoutSeconds: 300
+    image:
+      repository: docker.io/mohankrishna999/k8s-ai-agent
+      tag: "3.1.10-curl"
+      digest: "sha256:1294eeae3cbf0d6d84cad5136e964641a13ce95f84f3102ee6cfa569334afac9"
+      pullPolicy: IfNotPresent
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  extraEnv: []
+
+tests:
+  enabled: true
+  image:
+    repository: docker.io/mohankrishna999/k8s-ai-agent
+    tag: "3.1.10-curl"
+    digest: "sha256:1294eeae3cbf0d6d84cad5136e964641a13ce95f84f3102ee6cfa569334afac9"
+    pullPolicy: IfNotPresent
+
+extraObjects: []

@@ -1,0 +1,429 @@
+"""Travis CI Pipeline Factory adapter."""
+
+from __future__ import annotations
+
+import os
+import re
+from typing import Any
+
+from ...base import BasePipelineProvider
+from ...models import (
+    ChangeRequestResult,
+    MonitorResult,
+    PipelineRunStatus,
+    PipelineSpecification,
+    PlaceholderValue,
+    ProviderCapabilities,
+    TriggerResult,
+    ValidationResult,
+)
+
+
+class TravisCIPipelineProvider(BasePipelineProvider):
+    PROVIDER_ID = "travis"
+    DISPLAY_NAME = "Travis CI"
+
+    @classmethod
+    def capabilities(cls) -> ProviderCapabilities:
+        return ProviderCapabilities(
+            provider=cls.PROVIDER_ID,
+            supports_repository_inspection=True,
+            supports_change_requests=False,
+            supports_native_lint=True,
+            supports_preview_or_expansion=False,
+            supports_manual_approval=False,
+            supports_reusable_templates=True,
+            supports_child_pipelines=False,
+            supports_cross_project_triggers=False,
+            supports_schedules=True,
+            supports_matrix_execution=True,
+            supports_oidc=False,
+            supports_protected_environments=False,
+            supports_pipeline_trigger_api=True,
+            supports_job_logs=True,
+            supports_pipeline_cancellation=True,
+            supports_dynamic_pipelines=False,
+            supports_deployment_environments=False,
+            supports_artifact_promotion=False,
+            supports_secret_manager=False,
+            supports_native_runner_management=False,
+            supports_thin_entrypoint=True,
+            supports_version_pinning=True,
+            supports_shared_steps=True,
+            supports_shared_jobs=False,
+            supports_shared_stages=False,
+            supports_shared_variables=True,
+            supports_component_or_module_import=True,
+            supports_template_inheritance=True,
+            supports_library_import=False,
+            unsupported_capabilities=[
+                "supports_change_requests",
+                "supports_manual_approval",
+                "supports_child_pipelines",
+                "supports_cross_project_triggers",
+                "supports_oidc",
+                "supports_protected_environments",
+                "supports_deployment_environments",
+                "supports_artifact_promotion",
+                "supports_secret_manager",
+                "supports_native_runner_management",
+            ],
+            implementation_notes=[
+                "Uses .travis.yml for pipeline definitions",
+                "Supports build stages, jobs, matrix expansion, and cron builds",
+                "Reusable behavior is modeled through shared scripts and YAML imports",
+                "Secrets are managed through Travis repository settings",
+            ],
+            capability_warnings=[
+                "Travis CI does not create source control change requests; delegate to the source provider",
+                "Manual approvals and protected environments require external governance",
+                "OIDC cloud federation is not native; use encrypted variables or external secret brokers",
+            ],
+        )
+
+    def inspect_repository(self, repo_url: str) -> dict[str, Any]:
+        return {"provider": self.PROVIDER_ID, "repo_url": repo_url, "pipeline_files": [".travis.yml"]}
+
+    def detect_existing_pipelines(self, repo_url: str) -> list[dict[str, Any]]:
+        return [{"path": ".travis.yml", "format": "travis-ci"}]
+
+    def render(self, spec: PipelineSpecification) -> dict[str, str]:
+        return {".travis.yml": self._render_travis_config(spec)}
+
+    def render_thin(self, spec: PipelineSpecification) -> dict[str, str]:
+        ctx = self.context
+        shared_repo = ctx.shared_template_repository or "<SHARED_TEMPLATE_REPOSITORY>"
+        shared_ref = ctx.shared_template_ref or "<SHARED_TEMPLATE_REF>"
+        source_branch = ctx.source_branch or ctx.branch or "main"
+        config = self._render_travis_config(
+            spec, thin=True, shared_repo=shared_repo, shared_ref=shared_ref, source_branch=source_branch
+        )
+        files = {".travis.yml": config}
+        if ctx.generate_shared_library:
+            files.update(self._render_supporting_templates())
+            files.update(self._render_supporting_scripts())
+        return files
+
+    def _render_travis_config(
+        self,
+        spec: PipelineSpecification,
+        thin: bool = False,
+        shared_repo: str = "<SHARED_TEMPLATE_REPOSITORY>",
+        shared_ref: str = "<SHARED_TEMPLATE_REF>",
+        source_branch: str = "main",
+    ) -> str:
+        ctx = self.context
+        app_language = ctx.application_type or "generic"
+        runtime_version = ctx.runtime_version or self._runtime_version(app_language)
+        language = self._travis_language(app_language)
+
+        lines: list[str] = [
+            f"# {spec.name}",
+            "# Generated by Pipeline Factory for Travis CI",
+        ]
+        if thin:
+            lines.extend(
+                [
+                    "# Thin entrypoint - delegates behavior to shared scripts/templates.",
+                    f"# Shared template repository: {shared_repo}",
+                    f"# Shared template ref: {shared_ref}",
+                    f"# Source branch: {source_branch}",
+                ]
+            )
+        lines.extend(
+            [
+                "os: linux",
+                "dist: jammy",
+                f"language: {language}",
+                "",
+            ]
+        )
+
+        version_block = self._version_block(language, runtime_version)
+        if version_block:
+            lines.extend(version_block)
+            lines.append("")
+
+        lines.extend(
+            [
+                "branches:",
+                "  only:",
+                f"    - {source_branch}",
+                "",
+                "env:",
+                "  global:",
+                "    - RUN_REAL_COMMANDS=${RUN_REAL_COMMANDS:-false}",
+                f"    - APP_LANGUAGE={app_language}",
+                f"    - RUNTIME_VERSION={runtime_version}",
+                "",
+                "cache:",
+                "  directories:",
+                "    - $HOME/.cache",
+                "    - node_modules",
+                "    - .m2/repository",
+                "",
+            ]
+        )
+
+        if thin:
+            lines.extend(
+                [
+                    "before_install:",
+                    '  - echo "Shared template repository: <SHARED_TEMPLATE_REPOSITORY>"',
+                    '  - echo "Shared template ref: <SHARED_TEMPLATE_REF>"',
+                    "  - chmod +x ci/scripts/*.sh || true",
+                    "",
+                    "stages:",
+                    "  - build",
+                    "  - test",
+                    "  - scan",
+                    "  - terraform",
+                    "  - package",
+                    "  - deploy",
+                    "  - verify",
+                    "",
+                    "jobs:",
+                    "  include:",
+                    "    - stage: build",
+                    "      name: Build",
+                    "      script: bash ci/scripts/build.sh",
+                    "    - stage: test",
+                    "      name: Test",
+                    "      script: bash ci/scripts/test.sh",
+                    "    - stage: scan",
+                    "      name: Quality and Security Scan",
+                    "      script: bash ci/scripts/scan.sh",
+                    "    - stage: terraform",
+                    "      name: Terraform Validate and Plan",
+                    "      script: bash ci/scripts/terraform.sh plan",
+                    "    - stage: package",
+                    "      name: Package",
+                    "      script: bash ci/scripts/package.sh",
+                    "    - stage: deploy",
+                    "      name: Deploy",
+                    "      if: branch = <SOURCE_BRANCH>",
+                    "      script: bash ci/scripts/deploy.sh",
+                    "    - stage: verify",
+                    "      name: Verify",
+                    "      script: bash ci/scripts/verify.sh",
+                ]
+            )
+            return "\n".join(lines) + "\n"
+
+        lines.append("jobs:")
+        lines.append("  include:")
+        for stage in spec.stages:
+            for job in stage.jobs:
+                lines.append(f"    - stage: {self._quote(stage.name)}")
+                lines.append(f"      name: {self._quote(job.name)}")
+                cmd = self._job_command(job)
+                lines.append("      script:")
+                for command_line in cmd.splitlines() or ["echo 'no command'"]:
+                    lines.append(f"        - {command_line}")
+                if job.runner:
+                    lines.append(f"      arch: {self._quote(job.runner)}")
+                if job.allow_failure:
+                    lines.append("      allow_failure: true")
+        return "\n".join(lines) + "\n"
+
+    def _render_supporting_templates(self) -> dict[str, str]:
+        return {
+            "travis/templates/pipeline.yml": """# Travis CI reusable pipeline notes
+# Travis CI reuse is usually handled with shared scripts, YAML imports, or provider-level build templates.
+# Keep the thin .travis.yml entrypoint small and put organization-specific behavior in ci/scripts/*.sh.
+shared_template_repository: <SHARED_TEMPLATE_REPOSITORY>
+shared_template_ref: <SHARED_TEMPLATE_REF>
+source_branch: <SOURCE_BRANCH>
+""",
+        }
+
+    def _render_supporting_scripts(self) -> dict[str, str]:
+        files: dict[str, str] = {}
+        for script_name in ["build", "test", "scan", "terraform", "package", "deploy", "verify"]:
+            files[f"ci/scripts/{script_name}.sh"] = f"""#!/usr/bin/env bash
+set -euo pipefail
+echo "=== {script_name.capitalize()} ==="
+echo "Replace this placeholder with the enterprise {script_name} implementation."
+"""
+        return files
+
+    def extract_placeholders(self, rendered: dict[str, str]) -> list[PlaceholderValue]:
+        placeholders = []
+        for path, content in rendered.items():
+            for match in re.finditer(r"\$\{([A-Z_][A-Z0-9_]*)[^}]*\}", content):
+                placeholders.append(
+                    PlaceholderValue(
+                        key=match.group(1),
+                        description=f"Travis CI environment variable in {path}: {match.group(1)}",
+                        required=True,
+                    )
+                )
+            for match in re.finditer(r"<([A-Z][A-Z0-9_]{2,})>", content):
+                placeholders.append(
+                    PlaceholderValue(
+                        key=match.group(1),
+                        description=f"Travis CI placeholder in {path}: {match.group(1)}",
+                        required=True,
+                    )
+                )
+        return placeholders
+
+    def validate(self, rendered: dict[str, str]) -> ValidationResult:
+        return self.validate_offline(rendered)
+
+    def validate_offline(self, rendered: dict[str, str]) -> ValidationResult:
+        errors, warnings, notes = [], [], []
+        content = rendered.get(".travis.yml", "")
+        if not content.strip():
+            errors.append(".travis.yml: empty file")
+        if "language:" not in content:
+            errors.append(".travis.yml: missing language")
+        if "jobs:" not in content:
+            warnings.append(".travis.yml: no jobs defined")
+        if "stages:" not in content and "stage:" not in content:
+            warnings.append(".travis.yml: no stages defined")
+        if re.search(r"(password|secret|token|key)\s*[:=]\s*[\"']?[^\s${}<]+[\"']?", content, re.IGNORECASE):
+            warnings.append(".travis.yml: possible hardcoded secret")
+        return ValidationResult(
+            valid=len(errors) == 0,
+            level="offline",
+            provider_reachable=False,
+            provider_validation_performed=False,
+            errors=errors,
+            warnings=warnings,
+            notes=notes,
+        )
+
+    def generate_change_request(
+        self,
+        rendered: dict[str, str],
+        source_provider: str,
+        repo_url: str,
+        branch: str = "main",
+        title: str = "Add generated Travis CI configuration",
+        description: str = "",
+    ) -> ChangeRequestResult:
+        return ChangeRequestResult(
+            success=False,
+            message="Travis CI cannot create source control change requests",
+            source_provider=source_provider,
+            error=f"Use {source_provider} adapter to create pull requests. Travis CI is a CI engine only.",
+        )
+
+    def trigger(self, pipeline_ref: str, variables: dict[str, str] | None = None) -> TriggerResult:
+        token = os.environ.get("TRAVIS_API_TOKEN")
+        if not token:
+            return TriggerResult(
+                success=False,
+                error="TRAVIS_API_TOKEN not configured",
+                status=PipelineRunStatus.UNKNOWN,
+            )
+        return TriggerResult(
+            success=True,
+            message="Pipeline trigger API call simulated. Set TRAVIS_API_TOKEN for real triggers.",
+            status=PipelineRunStatus.QUEUED,
+        )
+
+    def monitor(self, run_id: str) -> MonitorResult:
+        return MonitorResult(
+            run_id=run_id,
+            status=PipelineRunStatus.UNKNOWN,
+            provider_metadata={"provider": self.PROVIDER_ID, "note": "Monitoring requires TRAVIS_API_TOKEN"},
+        )
+
+    def cancel(self, run_id: str) -> dict[str, Any]:
+        return {"success": False, "error": "Cancel requires TRAVIS_API_TOKEN", "run_id": run_id}
+
+    def get_logs(self, run_id: str, job_id: str | None = None) -> str:
+        return f"Logs for Travis CI build {run_id} require TRAVIS_API_TOKEN"
+
+    def analyze_failure(self, run_id: str) -> dict[str, Any]:
+        return {"success": False, "error": "Failure analysis requires build data from Travis CI API", "run_id": run_id}
+
+    def get_reusable_components(self) -> list[dict[str, Any]]:
+        return [
+            {"name": "build-stages", "type": "template", "source": ".travis.yml stages/jobs"},
+            {"name": "yaml-imports", "type": "template", "source": "Travis CI YAML imports"},
+            {"name": "shared-scripts", "type": "command", "source": "ci/scripts/*.sh"},
+        ]
+
+    def map_concept(self, concept: str) -> dict[str, Any]:
+        mapping = {
+            "stage": {"native": "stage", "description": "Travis CI build stage"},
+            "job": {"native": "job", "description": "Job entry under jobs.include"},
+            "step": {"native": "script command", "description": "Command inside script/install/before_script"},
+            "trigger": {"native": "branch / cron / API request", "description": "Build trigger"},
+            "approval": {"native": "external gate", "description": "Use external approval before deployment"},
+            "environment": {"native": "env.global", "description": "Travis CI environment variables"},
+            "artifact": {
+                "native": "deploy provider / script upload",
+                "description": "Upload through deploy provider or script",
+            },
+            "cache": {"native": "cache.directories", "description": "Cached directories"},
+            "secret": {"native": "repository env vars", "description": "Protected Travis repository variables"},
+            "service_connection": {
+                "native": "env var / encrypted variable",
+                "description": "Connection through protected variables",
+            },
+            "reusable_component": {
+                "native": "YAML import / shared script",
+                "description": "Reuse through imports and scripts",
+            },
+            "child_workflow": {"native": "not native", "description": "Use API-triggered downstream builds externally"},
+            "downstream_workflow": {
+                "native": "not native",
+                "description": "Use API-triggered downstream builds externally",
+            },
+            "policy_gate": {"native": "script check", "description": "Quality/security gate in scripts"},
+            "deployment": {"native": "deploy stage", "description": "Deploy job or deploy provider"},
+            "rollback": {"native": "script command", "description": "Rollback script"},
+            "verification": {"native": "script command", "description": "Post-deployment verification script"},
+        }
+        return mapping.get(concept, {"native": concept, "description": "No specific mapping available"})
+
+    def _job_command(self, job) -> str:
+        commands: list[str] = []
+        for step in job.steps:
+            cmd = step.command if isinstance(step.command, str) else "\n".join(step.command or [])
+            if step.script:
+                cmd = step.script
+            if cmd:
+                commands.append(cmd)
+        return "\n".join(commands) if commands else "echo 'no command'"
+
+    def _runtime_version(self, app_language: str) -> str:
+        return {
+            "java": "21",
+            "nodejs": "20",
+            "python": "3.12",
+            "go": "1.22",
+            "dotnet": "8.0",
+            "terraform": "1.7",
+        }.get(app_language, "stable")
+
+    def _travis_language(self, app_language: str) -> str:
+        return {
+            "java": "java",
+            "nodejs": "node_js",
+            "python": "python",
+            "go": "go",
+            "dotnet": "csharp",
+            "terraform": "minimal",
+        }.get(app_language, "minimal")
+
+    def _version_block(self, language: str, runtime_version: str) -> list[str]:
+        if language == "node_js":
+            return ["node_js:", f"  - {runtime_version}"]
+        if language == "python":
+            return ["python:", f'  - "{runtime_version}"']
+        if language == "go":
+            return ["go:", f'  - "{runtime_version}"']
+        if language == "java":
+            return ["jdk:", f"  - openjdk{runtime_version}"]
+        if language == "csharp":
+            return ["mono: none", f"dotnet: {runtime_version}"]
+        return []
+
+    def _quote(self, value: str) -> str:
+        escaped = value.replace('"', '\\"')
+        return f'"{escaped}"'

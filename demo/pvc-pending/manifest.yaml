@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pvc-pending-data
+  namespace: ai-demo
+  labels:
+    app: pvc-pending
+    app.kubernetes.io/part-of: k8s-ai-sre-demo
+    demo.k8s-ai-sre.io/scenario: pvc-pending
+spec:
+  storageClassName: demo-no-provisioner
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pvc-pending
+  namespace: ai-demo
+  labels:
+    app: pvc-pending
+    app.kubernetes.io/part-of: k8s-ai-sre-demo
+    demo.k8s-ai-sre.io/scenario: pvc-pending
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pvc-pending
+  template:
+    metadata:
+      labels:
+        app: pvc-pending
+        app.kubernetes.io/part-of: k8s-ai-sre-demo
+        demo.k8s-ai-sre.io/scenario: pvc-pending
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c", "sleep 3600"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pvc-pending-data

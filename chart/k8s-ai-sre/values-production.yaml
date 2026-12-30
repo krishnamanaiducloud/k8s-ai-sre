@@ -1,0 +1,110 @@
+# Production alias for k8s-ai-sre.
+# This intentionally mirrors the safe defaults in values-prod.yaml so users can
+# choose either file name. Keep both in sync during release checklist review.
+
+profile: production
+platform:
+  target: generic
+
+replicaCount: 1
+
+image:
+  pullPolicy: IfNotPresent
+
+rbac:
+  scope: cluster
+  readSecrets: false
+
+persistence:
+  type: pvc
+  pvc:
+    size: 10Gi
+
+config:
+  auth:
+    enabled: true
+    readonlyOpen: false
+    sessionTtlSeconds: 28800
+  corsAllowOrigins: "https://ai-sre.example.com"
+  audit:
+    enabled: true
+    backend: "sqlite"
+    dbPath: "/data/audit.db"
+    databaseUrlSecretName: ""
+    databaseUrlSecretKey: "AUDIT_DATABASE_URL"
+    retentionDays: 180
+    strict: false
+    maxMetadataChars: 12000
+  features:
+    profile: "production"
+    mainEnabled: true
+    advancedEnabled: false
+    labsEnabled: false
+    overridesJson: "{}"
+  logFormat: "json"
+  logLevel: "INFO"
+  remediation:
+    enabled: false
+    dryRun: true
+  externalLlm:
+    enabled: false
+    provider: "openai-compatible"
+    baseUrl: ""
+    model: ""
+    requireApiKey: true
+  backstage:
+    url: ""
+    catalogUrl: ""
+  security:
+    insecureDemoMode: false
+
+integrations:
+  existingSecret: ""
+  createSecret: false
+  secret:
+    externalLlmApiKey: ""
+    backstageToken: ""
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
+  ingressNamespaces: ["monitoring", "ai"]
+
+metrics:
+  podMonitor:
+    enabled: true
+    labels:
+      release: prometheus
+  prometheusRule:
+    enabled: true
+    labels:
+      release: prometheus
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: "512Mi"
+  limits:
+    cpu: "2"
+    memory: "2Gi"
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+deployment:
+  extraVolumeMounts:
+    - name: tmp
+      mountPath: /tmp
+    - name: trivy-cache
+      mountPath: /home/sre/.cache
+  extraVolumes:
+    - name: tmp
+      emptyDir: {}
+    - name: trivy-cache
+      emptyDir: {}

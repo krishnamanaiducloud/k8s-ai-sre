@@ -1,0 +1,88 @@
+spec:
+  template:
+    metadata:
+      annotations:
+        k8s-ai-sre/static-ui-hotfix: "rag-linked-docs-ux-v2"
+    spec:
+      initContainers:
+        - name: patch-static-ui
+          image: k8s-ai-agent:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              set -eu
+              cp -a /app/static/. /patched-static/
+              python - <<'PY'
+              import re
+              from pathlib import Path
+
+              path = Path("/patched-static/index.html")
+              text = path.read_text(encoding="utf-8")
+
+              if "const toolsList = Array.isArray(status?.tools)" not in text:
+                  text = text.replace(
+                      "  useEffect(() => { fetchStatus(); }, []);\n  return (\n",
+                      "  useEffect(() => { fetchStatus(); }, []);\n"
+                      "  const toolsList = Array.isArray(status?.tools)\n"
+                      "    ? status.tools\n"
+                      "    : (status?.tool_names || []).map(name => ({name, description: ''}));\n"
+                      "  const toolsCount = status?.tools_count ?? (typeof status?.tools === 'number' ? status.tools : toolsList.length);\n"
+                      "  const endpoint = status?.endpoint || status?.endpoints?.sse || status?.endpoints?.call || '/mcp';\n"
+                      "  const mcpHealthy = ['running','active','http_bridge'].includes(status?.status) || status?.available;\n"
+                      "  const capabilities = status?.capabilities || [];\n"
+                      "  return (\n",
+                      1,
+                  )
+
+              text = text.replace(
+                  "${status.status==='running'?'text-emerald-400':'text-red-400'}",
+                  "${mcpHealthy?'text-emerald-400':'text-red-400'}",
+              )
+              text = text.replace("{status.tools_count || 0}", "{toolsCount}")
+              text = re.sub(
+                  r"\{status\.transport \|\| 'N/A'\}.*?Endpoint: <code className=\"text-blue-300\">\{status\.endpoint \|\| '/mcp'\}</code>",
+                  "{status.transport || 'N/A'} - Endpoint: <code className=\"text-blue-300\">{endpoint}</code>",
+                  text,
+                  count=1,
+              )
+              text = text.replace(
+                  "{(status.capabilities||[]).map((c,i) => <span key={i} className=\"px-2 py-1 bg-blue-500/20 text-blue-300 rounded text-xs\">{c}</span>)}",
+                  "{capabilities.length > 0 ? capabilities.map((c,i) => <span key={i} className=\"px-2 py-1 bg-blue-500/20 text-blue-300 rounded text-xs\">{c}</span>) : <span className=\"text-xs text-slate-500\">No capabilities reported.</span>}",
+              )
+              text = text.replace("{status.tools?.length > 0 && (", "{toolsList.length > 0 && (")
+              text = text.replace("Registered Tools ({status.tools_count})", "Registered Tools ({toolsCount})")
+              text = text.replace("{status.tools.map((t,i) => (", "{toolsList.map((t,i) => (")
+              text = text.replace("{t.description}</span>", "{t.description || ''}</span>")
+
+              rag_state = (
+                  "  const [ragStatus, setRagStatus] = useState(null);\n"
+                  "  const [loading, setLoading] = useState(false);\n"
+              )
+              if "const documentCount = ragStatus?.stats?.document_count" not in text:
+                  text = text.replace(
+                      rag_state,
+                      rag_state
+                      + "  const documentCount = ragStatus?.stats?.document_count ?? ragStatus?.stats?.total_chunks ?? 0;\n",
+                      1,
+                  )
+              text = text.replace("{ragStatus?.stats?.document_count || 0}", "{documentCount}")
+
+              path.write_text(text, encoding="utf-8")
+              print("patched static UI for RAG/MCP counts")
+              PY
+          volumeMounts:
+            - name: static-patched
+              mountPath: /patched-static
+      containers:
+        - name: agent
+          volumeMounts:
+            - name: static-patched
+              mountPath: /app/static
+      volumes:
+        - name: static-patched
+          emptyDir: {}

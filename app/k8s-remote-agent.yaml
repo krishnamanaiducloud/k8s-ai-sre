@@ -1,0 +1,161 @@
+# =========================================================================
+# Kubernetes Deployment for AI SRE Remote Agent
+#
+# Deploy this in each remote cluster to push signals to the central agent.
+# The remote agent collects local K8s data and pushes it via HTTPS.
+#
+# Usage:
+#   1. Edit the ConfigMap with your central agent URL and cluster details
+#   2. Create the secret with your agent token
+#   3. Apply:  kubectl apply -f k8s-remote-agent.yaml
+# =========================================================================
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-sre
+  labels:
+    app.kubernetes.io/part-of: ai-sre-agent
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ai-sre-remote-agent
+  namespace: ai-sre
+---
+# ClusterRole with read-only access to all resources the agent needs
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ai-sre-remote-agent
+rules:
+  - apiGroups: [""]
+    resources:
+      - nodes
+      - pods
+      - services
+      - endpoints
+      - events
+      - namespaces
+      - persistentvolumeclaims
+      - resourcequotas
+      - limitranges
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: [jobs, cronjobs]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: [horizontalpodautoscalers]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: [ingresses, networkpolicies]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["cert-manager.io"]
+    resources: [certificates]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+    verbs: ["get", "list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: [nodes, pods]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ai-sre-remote-agent
+subjects:
+  - kind: ServiceAccount
+    name: ai-sre-remote-agent
+    namespace: ai-sre
+roleRef:
+  kind: ClusterRole
+  name: ai-sre-remote-agent
+  apiGroup: rbac.authorization.k8s.io
+---
+# ConfigMap — edit these values for your environment
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-sre-remote-agent-config
+  namespace: ai-sre
+data:
+  CENTRAL_AGENT_URL: "http://central-agent.example.com:8000"     # ← CHANGE THIS
+  CLUSTER_NAME: "my-cluster-name"                                  # ← CHANGE THIS
+  CLUSTER_TENANT: "platform-team"                                  # ← CHANGE THIS
+  CLUSTER_ENVIRONMENT: "production"                                # ← CHANGE THIS
+  CLUSTER_REGION: "us-east-1"                                      # ← CHANGE THIS
+  COLLECT_INTERVAL: "60"
+  HEARTBEAT_INTERVAL: "30"
+  LOG_LEVEL: "INFO"
+---
+# Secret — agent auth token (create with kubectl or your secrets manager)
+# kubectl -n ai-sre create secret generic ai-sre-agent-token --from-literal=AGENT_TOKEN=<your-token>
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ai-sre-agent-token
+  namespace: ai-sre
+type: Opaque
+stringData:
+  AGENT_TOKEN: ""   # ← Set your token here, or create via kubectl
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-sre-remote-agent
+  namespace: ai-sre
+  labels:
+    app: ai-sre-remote-agent
+    app.kubernetes.io/part-of: ai-sre-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ai-sre-remote-agent
+  template:
+    metadata:
+      labels:
+        app: ai-sre-remote-agent
+    spec:
+      serviceAccountName: ai-sre-remote-agent
+      containers:
+        - name: remote-agent
+          image: mohankrishna999/k8s-ai-remote-agent:3.1.10-hardened
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ai-sre-remote-agent-config
+            - secretRef:
+                name: ai-sre-agent-token
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          livenessProbe:
+            exec:
+              command: ["python", "/app/remote_health.py", "live"]
+            initialDelaySeconds: 10
+            timeoutSeconds: 5
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: ["python", "/app/remote_health.py", "ready"]
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 2
+      restartPolicy: Always
+---
+# Build & deploy instructions:
+#
+#   docker build -f Dockerfile.remote-agent -t ai-sre-remote-agent:3.1.10-hardened .
+#
+#   # Update the image field above to point to your registry, then:
+#   kubectl apply -f k8s-remote-agent.yaml

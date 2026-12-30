@@ -1,0 +1,270 @@
+---
+# ============================================================================
+# K8s AI SRE — Custom React SPA UI  (STANDALONE / self-contained variant)
+#
+# This file is a SELF-CONTAINED alternative to ui.yaml. It embeds ALL env
+# vars inline so it works without the k8s-ai-agent-config ConfigMap.
+#
+# Prefer ui.yaml + app/api-deployment.yaml (ConfigMap-based) for production.
+# Use this file for quick single-file demos or when you cannot apply the
+# ConfigMap first.
+#
+# Kept in sync with the ConfigMap in app/api-deployment.yaml.
+# Last synced: 2025-04-23
+#
+# Served directly by the FastAPI agent at /ui — no extra container needed.
+# The agent already runs at port 8000 and serves static/index.html at /ui.
+#
+# Port mapping:
+#   NodePort   30800  → http://<node-ip>:30800/ui
+#   kind/WSL   http://localhost:8800/ui       (via kind extraPortMappings)
+#   Port-fwd   kubectl port-forward svc/k8s-ai-sre-ui -n ai 8800:8000
+#              → http://localhost:8800/ui
+#
+# Demo side-by-side:
+#   Custom SRE UI : http://localhost:8800/ui   (this file)
+#   Open WebUI    : http://localhost:8083       (openwebui.yaml)
+# ============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-ai-agent-v2
+  namespace: ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: k8s-ai-agent-v2
+  template:
+    metadata:
+      labels:
+        app: k8s-ai-agent-v2
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ai-agent-sa
+      containers:
+        - name: agent
+          image: k8s-ai-agent:latest
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn"]
+          args: ["api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+          ports:
+            - containerPort: 8000
+          env:
+            # ── LLM / Ollama ─────────────────────────────────────────────
+            - name: OLLAMA_URL
+              value: "http://ollama.ai.svc.cluster.local:11434/api/generate"
+            - name: OLLAMA_MODEL
+              value: "qwen3:4b"
+            - name: GENERIC_OLLAMA_MODEL
+              value: "qwen2.5:3b"
+            - name: GENERIC_LLM_NUM_PREDICT
+              value: "512"
+            - name: GENERIC_LLM_NUM_CTX
+              value: "768"
+            - name: GENERIC_LLM_READ_TIMEOUT
+              value: "60"
+            - name: GENERIC_LLM_QUEUE_TIMEOUT
+              value: "5"
+            - name: GENERIC_LLM_RETRIES
+              value: "1"
+            - name: OLLAMA_KEEP_ALIVE
+              value: "24h"
+            # LLM reliability tuning
+            - name: LLM_RETRIES
+              value: "1"
+            - name: LLM_CONNECT_TIMEOUT
+              value: "10"
+            - name: LLM_READ_TIMEOUT
+              value: "20"
+            - name: LLM_TOTAL_BUDGET
+              value: "300"
+            - name: LLM_MAX_CONCURRENT
+              value: "1"
+            - name: LLM_NUM_THREAD
+              value: "4"
+            - name: OPERATIONAL_LLM_ENABLED
+              value: "false"
+            # Outer API timeout — must be > LLM_READ_TIMEOUT so deterministic
+            # fallback runs if the LLM times out, instead of killing the request
+            - name: ANALYZE_TIMEOUT
+              value: "700"
+            # Larger output window for detailed RCA (default 768)
+            - name: LLM_NUM_PREDICT
+              value: "128"
+            # Larger context window for richer cluster facts (default 4096)
+            - name: LLM_NUM_CTX
+              value: "2048"
+            # ── Observability (passive if empty) ──────────────────────────
+            - name: LOKI_URL
+              value: ""
+            - name: JAEGER_URL
+              value: ""
+            - name: TEMPO_URL
+              value: ""
+            - name: PROMETHEUS_URL
+              value: "http://prometheus.monitoring.svc.cluster.local:9090"
+            # ── Alertmanager auto-RCA notifications ───────────────────────
+            # Distributed tracing — set ONE of Jaeger or Tempo
+            # Alertmanager auto-RCA notifications (passive if empty)
+            - name: SLACK_WEBHOOK_URL
+              value: ""
+            - name: TEAMS_WEBHOOK_URL
+              value: ""
+            - name: PAGERDUTY_ROUTING_KEY
+              value: ""
+            - name: AUTO_RCA_ENABLED
+              value: "true"
+            # ── SQLite paths (under /data volume) ─────────────────────────
+            - name: SYNTHETIC_DB
+              value: "/data/synthetic.db"
+            - name: MAINTENANCE_DB
+              value: "/data/maintenance.db"
+            # ── ML Anomaly Detection ──────────────────────────────────────
+            - name: ANOMALY_DB
+              value: "/data/anomaly.db"
+            - name: REMEDIATION_DB
+              value: "/data/remediation.db"
+            - name: GITOPS_DB
+              value: "/data/gitops.db"
+            - name: SLO_DB
+              value: "/data/slo.db"
+            - name: DRIFT_DB
+              value: "/data/drift.db"
+            - name: EXECUTIVE_HISTORY_DB
+              value: "/data/executive_history.sqlite3"
+            # ── ML Anomaly Detection ──────────────────────────────────────
+            - name: ANOMALY_ENABLED
+              value: "true"
+            - name: ANOMALY_CONTAMINATION
+              value: "0.05"
+            - name: ANOMALY_INTERVAL_SEC
+              value: "300"
+            # ── Auto-Remediation (safe defaults: disabled + dry-run) ──────
+            - name: REMEDIATION_ENABLED
+              value: "false"
+            - name: REMEDIATION_DRY_RUN
+              value: "true"
+            - name: REMEDIATION_COOLDOWN_MIN
+              value: "10"
+            - name: REMEDIATION_MAX_PER_HOUR
+              value: "10"
+            - name: REMEDIATION_NS_WHITELIST
+              value: ""
+            # ── GitOps / ArgoCD ───────────────────────────────────────────
+            - name: ARGOCD_URL
+              value: ""
+            - name: ARGOCD_TOKEN
+              value: ""
+            # ── FinOps pricing ────────────────────────────────────────────
+            - name: NODE_COST_USD_PER_HOUR
+              value: "0.096"
+            - name: NODE_COST_MAP
+              value: "{}"
+            # ── Auth (disabled by default for demo) ───────────────────────
+            - name: AUTH_ENABLED
+              value: "false"
+            - name: READONLY_OPEN
+              value: "true"
+            - name: ADMIN_TOKEN
+              value: ""
+            - name: VIEWER_TOKEN
+              value: ""
+            - name: APP_SESSION_SECRET
+              value: ""
+            - name: AUTH_SESSION_TTL_SECONDS
+              value: "28800"
+            - name: AUTH_TRUSTED_PROXY_HEADERS
+              value: "false"
+            - name: AUTH_DEFAULT_ROLE
+              value: "viewer"
+            - name: AUTH_GROUP_ROLE_MAP_JSON
+              value: "{}"
+            - name: AUTH_ROLE_PERMISSIONS_JSON
+              value: "{}"
+            - name: AUTH_ROUTE_POLICIES_JSON
+              value: "[]"
+            - name: RBAC_SERVICE_TOKENS_JSON
+              value: "[]"
+            - name: OIDC_ISSUER_URL
+              value: ""
+            - name: OIDC_JWKS_URL
+              value: ""
+            - name: OIDC_AUDIENCE
+              value: ""
+            # ── Logging ───────────────────────────────────────────────────
+            - name: LOG_FORMAT
+              value: "json"
+            - name: LOG_LEVEL
+              value: "INFO"
+            # ── Hardening (rate limit + prompt sanitisation + token budget)
+            - name: RATE_LIMIT_PER_IP_PER_MIN
+              value: "60"
+            - name: RATE_LIMIT_PER_TOKEN_PER_MIN
+              value: "120"
+            - name: RATE_LIMIT_BURST
+              value: "20"
+            - name: RATE_LIMIT_EXEMPT_PATHS
+              value: "/api/health,/metrics,/ui"
+            - name: MAX_PROMPT_CHARS
+              value: "4000"
+            # 0 = unlimited; set to e.g. "1000000" for 1M-token/day soft cap
+            - name: LLM_DAILY_TOKEN_BUDGET
+              value: "0"
+            # ── Trivy scanner (CVE + SBOM) ────────────────────────────────
+            - name: TRIVY_DOCKERHUB_MIRROR
+              value: "mirror.gcr.io"
+            - name: TRIVY_INSECURE
+              value: "false"
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: k8s-ai-sre-ui
+  namespace: ai
+  labels:
+    app: k8s-ai-agent-v2
+    component: custom-ui
+  annotations:
+    description: "Custom React SRE UI — chat, synthetic, logs, traces, security, maintenance"
+spec:
+  type: NodePort
+  selector:
+    app: k8s-ai-agent-v2
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      nodePort: 30800

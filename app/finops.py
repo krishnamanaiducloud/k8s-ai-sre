@@ -1,0 +1,1053 @@
+"""
+FinOps / Kubernetes cost analysis module.
+
+Data sources (all passive via kubectl — no agents):
+  - kubectl top nodes/pods       actual CPU/memory usage
+  - kubectl get nodes -o json    node capacity + labels (instance type)
+  - kube-state-metrics           resource requests/limits (via Prometheus)
+
+Cloud billing integrations (optional, env-var gated):
+  - AWS Cost Explorer            via boto3 (AWS_ACCESS_KEY_ID + region)
+  - GCP Billing API              via google-cloud-billing (GCP_PROJECT_ID)
+  - Azure Cost Management        via REST API (AZURE_SUBSCRIPTION_ID)
+
+Pricing:
+  NODE_COST_USD_PER_HOUR   flat rate for all nodes (default: 0.096 = ~t3.medium)
+  NODE_COST_MAP            JSON env var: {"m5.large":"0.096","m5.xlarge":"0.192"}
+
+Spot/preemptible pricing:
+  SPOT_DISCOUNT_PCT        discount vs on-demand (default: 70 = 70% cheaper)
+  SPOT_SAFE_LABELS         workload labels safe for spot (default: stateless,batch,worker)
+
+Outputs:
+  - Cost per namespace (hourly / monthly estimate)
+  - Efficiency score (actual usage / requested resources)
+  - Waste detection (over-provisioned pods, idle namespaces)
+  - Over-provisioned pod analysis (CPU/memory requests vs actuals)
+  - Orphan resource detection (unused PVCs, LBs, idle namespaces)
+  - Right-size recommendations with projected savings
+  - Spot/preemptible candidate flagging
+  - Cloud billing correlation (AWS/GCP/Azure)
+  - LLM-injectable summary
+"""
+
+import json
+import logging
+import os
+import re
+import subprocess
+import time
+from typing import Dict, List, Optional, Tuple
+
+log = logging.getLogger(__name__)
+
+_DEFAULT_NODE_COST = float(os.environ.get("NODE_COST_USD_PER_HOUR", "0.096"))
+_NODE_COST_MAP: Dict[str, float] = {}
+try:
+    _NODE_COST_MAP = {k: float(v) for k, v in json.loads(os.environ.get("NODE_COST_MAP", "{}")).items()}
+except Exception:
+    pass
+
+_SPOT_DISCOUNT_PCT = float(os.environ.get("SPOT_DISCOUNT_PCT", "70"))
+_SPOT_SAFE_LABELS = [
+    s.strip()
+    for s in os.environ.get("SPOT_SAFE_LABELS", "stateless,batch,worker,web,api,frontend,backend").split(",")
+    if s.strip()
+]
+
+_OVERPROV_CPU_THRESHOLD = float(os.environ.get("OVERPROV_CPU_THRESHOLD", "0.30"))
+_OVERPROV_MEM_THRESHOLD = float(os.environ.get("OVERPROV_MEM_THRESHOLD", "0.30"))
+_IDLE_NS_CPU_THRESHOLD_M = float(os.environ.get("IDLE_NS_CPU_THRESHOLD_M", "10"))
+_IDLE_NS_MEM_THRESHOLD_MI = float(os.environ.get("IDLE_NS_MEM_THRESHOLD_MI", "50"))
+
+_AWS_REGION = os.environ.get("AWS_DEFAULT_REGION", os.environ.get("AWS_REGION", ""))
+_GCP_PROJECT_ID = os.environ.get("GCP_PROJECT_ID", "")
+_AZURE_SUB_ID = os.environ.get("AZURE_SUBSCRIPTION_ID", "")
+
+
+# ── kubectl helpers ───────────────────────────────────────────────────────────
+
+
+def _kubectl(args: List[str], default="") -> str:
+    try:
+        r = subprocess.run(["kubectl"] + args, capture_output=True, text=True, timeout=20)
+        return r.stdout.strip() if r.returncode == 0 else default
+    except Exception:
+        return default
+
+
+def _kubectl_json(args: List[str]) -> Optional[Dict]:
+    try:
+        r = subprocess.run(["kubectl"] + args + ["-o", "json"], capture_output=True, text=True, timeout=20)
+        return json.loads(r.stdout) if r.returncode == 0 else None
+    except Exception:
+        return None
+
+
+# ── CPU/Memory parsing ────────────────────────────────────────────────────────
+
+
+def _parse_cpu(val: str) -> float:
+    """Return millicores as float."""
+    if not val or val == "<unknown>":
+        return 0.0
+    val = val.strip()
+    if val.endswith("m"):
+        return float(val[:-1])
+    try:
+        return float(val) * 1000
+    except Exception:
+        return 0.0
+
+
+def _parse_mem(val: str) -> float:
+    """Return MiB as float."""
+    if not val or val == "<unknown>":
+        return 0.0
+    val = val.strip()
+    mult = {"Ki": 1 / 1024, "Mi": 1, "Gi": 1024, "Ti": 1024 * 1024, "K": 1 / 1024, "M": 1, "G": 1024}
+    for suffix, factor in mult.items():
+        if val.endswith(suffix):
+            try:
+                return float(val[: -len(suffix)]) * factor
+            except Exception:
+                return 0.0
+    try:
+        return float(val) / (1024 * 1024)
+    except Exception:
+        return 0.0
+
+
+# ── Node cost ─────────────────────────────────────────────────────────────────
+
+
+def _node_cost_per_hour(node_labels: Dict) -> float:
+    instance = node_labels.get("node.kubernetes.io/instance-type") or node_labels.get(
+        "beta.kubernetes.io/instance-type", ""
+    )
+    return _NODE_COST_MAP.get(instance, _DEFAULT_NODE_COST)
+
+
+def get_node_costs() -> List[Dict]:
+    """Return per-node cost info."""
+    data = _kubectl_json(["get", "nodes"])
+    if not data:
+        return []
+    nodes = []
+    for item in data.get("items", []):
+        name = item["metadata"]["name"]
+        labels = item["metadata"].get("labels", {})
+        cap = item["status"].get("capacity", {})
+        alloc = item["status"].get("allocatable", {})
+        cost = _node_cost_per_hour(labels)
+        nodes.append(
+            {
+                "name": name,
+                "instance_type": labels.get("node.kubernetes.io/instance-type", "unknown"),
+                "cpu_capacity_m": _parse_cpu(cap.get("cpu", "0")),
+                "mem_capacity_mi": _parse_mem(cap.get("memory", "0")),
+                "cpu_allocatable_m": _parse_cpu(alloc.get("cpu", "0")),
+                "mem_allocatable_mi": _parse_mem(alloc.get("memory", "0")),
+                "cost_per_hour": cost,
+                "cost_per_month": round(cost * 24 * 30, 2),
+            }
+        )
+    return nodes
+
+
+# ── Pod resource requests/actuals ─────────────────────────────────────────────
+
+
+def get_pod_resources() -> List[Dict]:
+    """Return per-pod CPU/memory requested + actual usage."""
+    # Requests from kube API
+    data = _kubectl_json(["get", "pods", "--all-namespaces"])
+    pod_requests: Dict[str, Dict] = {}
+    if data:
+        for item in data.get("items", []):
+            ns = item["metadata"]["namespace"]
+            name = item["metadata"]["name"]
+            key = f"{ns}/{name}"
+            cpu_req = mem_req = cpu_lim = mem_lim = 0.0
+            for c in item["spec"].get("containers", []):
+                res = c.get("resources", {})
+                cpu_req += _parse_cpu(res.get("requests", {}).get("cpu", "0"))
+                mem_req += _parse_mem(res.get("requests", {}).get("memory", "0"))
+                cpu_lim += _parse_cpu(res.get("limits", {}).get("cpu", "0"))
+                mem_lim += _parse_mem(res.get("limits", {}).get("memory", "0"))
+            pod_requests[key] = {
+                "namespace": ns,
+                "pod": name,
+                "cpu_req_m": cpu_req,
+                "mem_req_mi": mem_req,
+                "cpu_lim_m": cpu_lim,
+                "mem_lim_mi": mem_lim,
+                "cpu_act_m": 0.0,
+                "mem_act_mi": 0.0,
+            }
+
+    # Actuals from kubectl top
+    top = _kubectl(["top", "pods", "--all-namespaces", "--no-headers"])
+    for line in top.splitlines():
+        parts = line.split()
+        if len(parts) >= 4:
+            ns, name, cpu, mem = parts[0], parts[1], parts[2], parts[3]
+            key = f"{ns}/{name}"
+            if key in pod_requests:
+                pod_requests[key]["cpu_act_m"] = _parse_cpu(cpu)
+                pod_requests[key]["mem_act_mi"] = _parse_mem(mem)
+
+    return list(pod_requests.values())
+
+
+# ── Namespace cost breakdown ──────────────────────────────────────────────────
+
+
+def namespace_costs() -> List[Dict]:
+    """Aggregate costs and efficiency per namespace."""
+    pods = get_pod_resources()
+    node_data = get_node_costs()
+    total_nodes = len(node_data) or 1
+    total_cost_per_hour = sum(n["cost_per_hour"] for n in node_data) or _DEFAULT_NODE_COST
+
+    # Group by namespace
+    ns_map: Dict[str, Dict] = {}
+    for p in pods:
+        ns = p["namespace"]
+        if ns not in ns_map:
+            ns_map[ns] = {
+                "namespace": ns,
+                "pod_count": 0,
+                "cpu_req_m": 0.0,
+                "mem_req_mi": 0.0,
+                "cpu_act_m": 0.0,
+                "mem_act_mi": 0.0,
+                "cpu_lim_m": 0.0,
+                "mem_lim_mi": 0.0,
+            }
+        d = ns_map[ns]
+        d["pod_count"] += 1
+        d["cpu_req_m"] += p["cpu_req_m"]
+        d["mem_req_mi"] += p["mem_req_mi"]
+        d["cpu_act_m"] += p["cpu_act_m"]
+        d["mem_act_mi"] += p["mem_act_mi"]
+        d["cpu_lim_m"] += p["cpu_lim_m"]
+        d["mem_lim_mi"] += p["mem_lim_mi"]
+
+    # Total requested resources across cluster
+    total_cpu_req = sum(d["cpu_req_m"] for d in ns_map.values()) or 1
+    total_mem_req = sum(d["mem_req_mi"] for d in ns_map.values()) or 1
+
+    result = []
+    for ns, d in ns_map.items():
+        # Allocate cost proportional to resource requests
+        cpu_share = d["cpu_req_m"] / total_cpu_req
+        mem_share = d["mem_req_mi"] / total_mem_req
+        share = (cpu_share + mem_share) / 2
+
+        hourly = round(total_cost_per_hour * share, 4)
+        monthly = round(hourly * 24 * 30, 2)
+
+        # Efficiency: actual / requested (capped at 100%)
+        cpu_eff = min(100, round((d["cpu_act_m"] / d["cpu_req_m"] * 100) if d["cpu_req_m"] else 0, 1))
+        mem_eff = min(100, round((d["mem_act_mi"] / d["mem_req_mi"] * 100) if d["mem_req_mi"] else 0, 1))
+        eff = round((cpu_eff + mem_eff) / 2, 1)
+
+        # Waste: requested - actual
+        cpu_waste_m = max(0, round(d["cpu_req_m"] - d["cpu_act_m"], 1))
+        mem_waste_mi = max(0, round(d["mem_req_mi"] - d["mem_act_mi"], 1))
+
+        result.append(
+            {
+                "namespace": ns,
+                "pod_count": d["pod_count"],
+                "cpu_req_m": round(d["cpu_req_m"], 1),
+                "mem_req_mi": round(d["mem_req_mi"], 1),
+                "cpu_act_m": round(d["cpu_act_m"], 1),
+                "mem_act_mi": round(d["mem_act_mi"], 1),
+                "cpu_efficiency": cpu_eff,
+                "mem_efficiency": mem_eff,
+                "efficiency_pct": eff,
+                "cpu_waste_m": cpu_waste_m,
+                "mem_waste_mi": mem_waste_mi,
+                "cost_per_hour": hourly,
+                "cost_per_month": monthly,
+                "waste_flag": eff < 30 and d["pod_count"] > 0,
+            }
+        )
+
+    result.sort(key=lambda x: x["cost_per_month"], reverse=True)
+    return result
+
+
+def cluster_cost_summary() -> Dict:
+    """Top-level cluster cost summary."""
+    nodes = get_node_costs()
+    ns_data = namespace_costs()
+
+    total_hourly = sum(n["cost_per_hour"] for n in nodes)
+    total_monthly = round(total_hourly * 24 * 30, 2)
+    total_nodes = len(nodes)
+
+    wasted_ns = [n for n in ns_data if n["waste_flag"]]
+    avg_eff = round(sum(n["efficiency_pct"] for n in ns_data) / len(ns_data), 1) if ns_data else 0
+
+    return {
+        "total_nodes": total_nodes,
+        "total_cost_per_hour": round(total_hourly, 4),
+        "total_cost_per_month": total_monthly,
+        "avg_efficiency_pct": avg_eff,
+        "wasted_namespaces": [n["namespace"] for n in wasted_ns],
+        "top_cost_namespace": ns_data[0]["namespace"] if ns_data else None,
+        "node_costs": nodes,
+        "namespace_costs": ns_data,
+    }
+
+
+def build_llm_summary() -> str:
+    """Return a concise FinOps summary for LLM injection."""
+    try:
+        summary = cluster_cost_summary()
+    except Exception as exc:
+        return f"FinOps data unavailable: {exc}"
+
+    lines = [
+        f"CLUSTER COST: ${summary['total_cost_per_month']}/month "
+        f"(${summary['total_cost_per_hour']}/hr · {summary['total_nodes']} nodes)",
+        f"AVG EFFICIENCY: {summary['avg_efficiency_pct']}%",
+    ]
+    if summary["wasted_namespaces"]:
+        lines.append(f"LOW EFFICIENCY (<30%) NAMESPACES: {', '.join(summary['wasted_namespaces'])}")
+    for ns in summary["namespace_costs"][:5]:
+        lines.append(
+            f"  {ns['namespace']}: ${ns['cost_per_month']}/mo  eff={ns['efficiency_pct']}%  pods={ns['pod_count']}"
+        )
+    return "\n".join(lines)
+
+
+# =========================================================================
+# 1. OVER-PROVISIONED POD DETECTION
+# =========================================================================
+
+
+def get_overprov_pods(cpu_threshold: float = None, mem_threshold: float = None) -> List[Dict]:
+    """Identify pods where actual usage is far below requested resources.
+
+    Returns pods where actual/requested ratio < threshold (default 30%).
+    """
+    cpu_thr = cpu_threshold or _OVERPROV_CPU_THRESHOLD
+    mem_thr = mem_threshold or _OVERPROV_MEM_THRESHOLD
+    pods = get_pod_resources()
+    results = []
+    for p in pods:
+        if p["cpu_req_m"] <= 0 and p["mem_req_mi"] <= 0:
+            continue
+        cpu_ratio = (p["cpu_act_m"] / p["cpu_req_m"]) if p["cpu_req_m"] > 0 else 1.0
+        mem_ratio = (p["mem_act_mi"] / p["mem_req_mi"]) if p["mem_req_mi"] > 0 else 1.0
+        cpu_over = cpu_ratio < cpu_thr and p["cpu_req_m"] > 0
+        mem_over = mem_ratio < mem_thr and p["mem_req_mi"] > 0
+
+        if cpu_over or mem_over:
+            cpu_rec = max(round(p["cpu_act_m"] * 1.3, 1), 10) if cpu_over else p["cpu_req_m"]
+            mem_rec = max(round(p["mem_act_mi"] * 1.3, 1), 16) if mem_over else p["mem_req_mi"]
+            cpu_save_m = round(p["cpu_req_m"] - cpu_rec, 1) if cpu_over else 0
+            mem_save_mi = round(p["mem_req_mi"] - mem_rec, 1) if mem_over else 0
+
+            results.append(
+                {
+                    "namespace": p["namespace"],
+                    "pod": p["pod"],
+                    "cpu_req_m": round(p["cpu_req_m"], 1),
+                    "cpu_act_m": round(p["cpu_act_m"], 1),
+                    "cpu_ratio_pct": round(cpu_ratio * 100, 1),
+                    "cpu_recommended_m": cpu_rec,
+                    "cpu_save_m": cpu_save_m,
+                    "mem_req_mi": round(p["mem_req_mi"], 1),
+                    "mem_act_mi": round(p["mem_act_mi"], 1),
+                    "mem_ratio_pct": round(mem_ratio * 100, 1),
+                    "mem_recommended_mi": mem_rec,
+                    "mem_save_mi": mem_save_mi,
+                    "cpu_overprov": cpu_over,
+                    "mem_overprov": mem_over,
+                    "severity": "critical"
+                    if (cpu_ratio < 0.1 and mem_ratio < 0.1)
+                    else "high"
+                    if (cpu_ratio < 0.15 or mem_ratio < 0.15)
+                    else "medium",
+                }
+            )
+
+    results.sort(key=lambda x: x["cpu_save_m"] + x["mem_save_mi"], reverse=True)
+    return results
+
+
+# =========================================================================
+# 2. ORPHAN / IDLE RESOURCE DETECTION
+# =========================================================================
+
+
+def get_orphan_resources() -> Dict:
+    """Detect unused PVCs, orphan LoadBalancers, and idle namespaces."""
+    orphans: Dict = {
+        "unused_pvcs": [],
+        "orphan_load_balancers": [],
+        "idle_namespaces": [],
+        "orphan_configmaps": [],
+        "orphan_secrets": [],
+    }
+
+    # ── Unused PVCs (Bound/Available but not mounted by any running pod) ──
+    pvc_data = _kubectl_json(["get", "pvc", "-A"])
+    pod_data = _kubectl_json(["get", "pods", "-A"])
+
+    mounted_pvcs: set = set()
+    if pod_data:
+        for item in pod_data.get("items", []):
+            ns = item["metadata"]["namespace"]
+            phase = item.get("status", {}).get("phase", "")
+            if phase not in ("Running", "Pending"):
+                continue
+            for vol in item["spec"].get("volumes", []):
+                claim = vol.get("persistentVolumeClaim", {}).get("claimName", "")
+                if claim:
+                    mounted_pvcs.add(f"{ns}/{claim}")
+
+    if pvc_data:
+        for item in pvc_data.get("items", []):
+            ns = item["metadata"]["namespace"]
+            name = item["metadata"]["name"]
+            phase = item.get("status", {}).get("phase", "Bound")
+            key = f"{ns}/{name}"
+            capacity = item.get("status", {}).get("capacity", {}).get("storage", "0")
+            if key not in mounted_pvcs:
+                orphans["unused_pvcs"].append(
+                    {
+                        "namespace": ns,
+                        "name": name,
+                        "status": phase,
+                        "capacity": capacity,
+                        "age_days": _resource_age_days(item),
+                    }
+                )
+
+    # ── Orphan LoadBalancers (services with no backing endpoints) ──
+    svc_data = _kubectl_json(["get", "services", "-A"])
+    if svc_data:
+        for item in svc_data.get("items", []):
+            if item["spec"].get("type") != "LoadBalancer":
+                continue
+            ns = item["metadata"]["namespace"]
+            name = item["metadata"]["name"]
+            ep_data = _kubectl_json(["get", "endpoints", name, "-n", ns])
+            has_endpoints = False
+            if ep_data:
+                for subset in ep_data.get("subsets", []):
+                    if subset.get("addresses"):
+                        has_endpoints = True
+                        break
+            if not has_endpoints:
+                orphans["orphan_load_balancers"].append(
+                    {
+                        "namespace": ns,
+                        "name": name,
+                        "external_ip": _extract_lb_ip(item),
+                        "age_days": _resource_age_days(item),
+                        "estimated_cost_month": 18.0,
+                    }
+                )
+
+    # ── Idle namespaces (near-zero actual CPU/memory usage) ──
+    ns_costs = namespace_costs()
+    for ns in ns_costs:
+        if ns["namespace"] in ("kube-system", "kube-public", "kube-node-lease"):
+            continue
+        if (
+            ns["cpu_act_m"] < _IDLE_NS_CPU_THRESHOLD_M
+            and ns["mem_act_mi"] < _IDLE_NS_MEM_THRESHOLD_MI
+            and ns["pod_count"] > 0
+        ):
+            orphans["idle_namespaces"].append(
+                {
+                    "namespace": ns["namespace"],
+                    "pod_count": ns["pod_count"],
+                    "cpu_act_m": ns["cpu_act_m"],
+                    "mem_act_mi": round(ns["mem_act_mi"], 1),
+                    "cost_per_month": ns["cost_per_month"],
+                }
+            )
+
+    return orphans
+
+
+def _resource_age_days(item: Dict) -> int:
+    """Return age of a K8s resource in days from its creationTimestamp."""
+    ts = item.get("metadata", {}).get("creationTimestamp", "")
+    if not ts:
+        return 0
+    try:
+        from datetime import datetime, timezone
+
+        created = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return max(0, (datetime.now(timezone.utc) - created).days)
+    except Exception:
+        return 0
+
+
+def _extract_lb_ip(svc_item: Dict) -> str:
+    """Extract external IP from LoadBalancer service."""
+    ingress = svc_item.get("status", {}).get("loadBalancer", {}).get("ingress", [])
+    if ingress:
+        return ingress[0].get("ip", ingress[0].get("hostname", "pending"))
+    return "pending"
+
+
+# =========================================================================
+# 3. RIGHT-SIZE RECOMMENDATIONS WITH PROJECTED SAVINGS
+# =========================================================================
+
+
+def get_rightsize_recommendations() -> Dict:
+    """Generate right-size recommendations for pods and namespaces with savings."""
+    overprov = get_overprov_pods()
+    ns_costs = namespace_costs()
+    node_costs = get_node_costs()
+
+    total_cluster_hourly = sum(n["cost_per_hour"] for n in node_costs) or _DEFAULT_NODE_COST
+    total_cpu_cap_m = sum(n["cpu_allocatable_m"] for n in node_costs) or 1
+
+    pod_recommendations = []
+    total_cpu_save = 0.0
+    total_mem_save = 0.0
+
+    for p in overprov:
+        cpu_save_m = p["cpu_save_m"]
+        mem_save_mi = p["mem_save_mi"]
+        total_cpu_save += cpu_save_m
+        total_mem_save += mem_save_mi
+
+        cost_save_hour = (cpu_save_m / total_cpu_cap_m) * total_cluster_hourly
+        cost_save_month = round(cost_save_hour * 24 * 30, 2)
+
+        pod_recommendations.append(
+            {
+                **p,
+                "cost_save_month": cost_save_month,
+                "kubectl_cmd": _build_rightsize_cmd(p),
+            }
+        )
+
+    ns_recommendations = []
+    for ns in ns_costs:
+        if ns["efficiency_pct"] < 30 and ns["cost_per_month"] > 0:
+            target_eff = 70.0
+            savings_ratio = max(0, 1 - (ns["efficiency_pct"] / target_eff))
+            projected = round(ns["cost_per_month"] * savings_ratio, 2)
+            ns_recommendations.append(
+                {
+                    "namespace": ns["namespace"],
+                    "current_efficiency": ns["efficiency_pct"],
+                    "target_efficiency": target_eff,
+                    "current_cost_month": ns["cost_per_month"],
+                    "projected_saving": projected,
+                }
+            )
+
+    total_pod_savings = round(sum(r["cost_save_month"] for r in pod_recommendations), 2)
+    total_ns_savings = round(sum(r["projected_saving"] for r in ns_recommendations), 2)
+
+    return {
+        "pod_recommendations": pod_recommendations[:30],
+        "ns_recommendations": ns_recommendations,
+        "total_pod_savings_month": total_pod_savings,
+        "total_ns_savings_month": total_ns_savings,
+        "total_projected_savings": round(total_pod_savings + total_ns_savings, 2),
+        "total_cpu_save_m": round(total_cpu_save, 1),
+        "total_mem_save_mi": round(total_mem_save, 1),
+    }
+
+
+def _build_rightsize_cmd(pod: Dict) -> str:
+    """Build kubectl patch command for right-sizing a pod's deployment."""
+    deploy = _infer_deployment_from_pod(pod["pod"])
+    if not deploy:
+        return f"# Manual: update resource requests for {pod['namespace']}/{pod['pod']}"
+    parts = []
+    if pod["cpu_overprov"]:
+        parts.append(f'"cpu":"{int(pod["cpu_recommended_m"])}m"')
+    if pod["mem_overprov"]:
+        parts.append(f'"memory":"{int(pod["mem_recommended_mi"])}Mi"')
+    resources_json = "{" + ",".join(parts) + "}"
+    return f"kubectl set resources deployment/{deploy} -n {pod['namespace']} --requests='{resources_json}'"
+
+
+def _infer_deployment_from_pod(pod_name: str) -> str:
+    """Derive deployment name from pod name by stripping RS + pod hash suffixes."""
+    parts = pod_name.split("-")
+    if len(parts) >= 3:
+        last = parts[-1]
+        second = parts[-2]
+        if re.match(r"^[a-z0-9]{4,6}$", last) and re.match(r"^[a-z0-9]{6,12}$", second):
+            return "-".join(parts[:-2])
+    return ""
+
+
+# =========================================================================
+# 4. SPOT / PREEMPTIBLE NODE CANDIDATE FLAGGING
+# =========================================================================
+
+
+def get_spot_candidates() -> Dict:
+    """Flag workloads suitable for spot/preemptible nodes vs on-demand."""
+    pod_data = _kubectl_json(["get", "pods", "-A"])
+    node_data = _kubectl_json(["get", "nodes"])
+    if not pod_data:
+        return {"candidates": [], "already_spot": [], "on_demand_required": [], "summary": {}}
+
+    # Detect which nodes are already spot/preemptible
+    spot_nodes: set = set()
+    on_demand_nodes: set = set()
+    if node_data:
+        for item in node_data.get("items", []):
+            name = item["metadata"]["name"]
+            labels = item["metadata"].get("labels", {})
+            taints = item["spec"].get("taints", [])
+            is_spot = (
+                labels.get("kubernetes.azure.com/scalesetpriority") == "spot"
+                or labels.get("cloud.google.com/gke-preemptible") == "true"
+                or labels.get("cloud.google.com/gke-spot") == "true"
+                or labels.get("eks.amazonaws.com/capacityType") == "SPOT"
+                or labels.get("kops.k8s.io/instancegroup", "").startswith("spot")
+                or labels.get("node.kubernetes.io/lifecycle") == "spot"
+                or any(t.get("key") == "kubernetes.azure.com/scalesetpriority" for t in taints)
+            )
+            if is_spot:
+                spot_nodes.add(name)
+            else:
+                on_demand_nodes.add(name)
+
+    candidates = []
+    already_spot = []
+    on_demand_required = []
+
+    for item in pod_data.get("items", []):
+        ns = item["metadata"]["namespace"]
+        name = item["metadata"]["name"]
+        labels = item["metadata"].get("labels", {})
+        node_name = item["spec"].get("nodeName", "")
+        owner_kind = _get_owner_kind(item)
+        phase = item.get("status", {}).get("phase", "")
+
+        if ns in ("kube-system", "kube-public", "kube-node-lease"):
+            on_demand_required.append({"namespace": ns, "pod": name, "reason": "system namespace"})
+            continue
+
+        if phase != "Running":
+            continue
+
+        is_stateful = _is_stateful_workload(item)
+        has_pvc = any(vol.get("persistentVolumeClaim") for vol in item["spec"].get("volumes", []))
+        is_singleton = owner_kind in ("", "Job")
+
+        on_spot_node = node_name in spot_nodes
+
+        if on_spot_node:
+            already_spot.append({"namespace": ns, "pod": name, "node": node_name})
+            continue
+
+        if is_stateful or has_pvc:
+            on_demand_required.append(
+                {
+                    "namespace": ns,
+                    "pod": name,
+                    "reason": "StatefulSet with persistent storage"
+                    if (is_stateful and has_pvc)
+                    else "StatefulSet"
+                    if is_stateful
+                    else "uses PVC",
+                }
+            )
+            continue
+
+        if is_singleton:
+            on_demand_required.append(
+                {
+                    "namespace": ns,
+                    "pod": name,
+                    "reason": f"singleton ({owner_kind or 'no owner'})",
+                }
+            )
+            continue
+
+        # Candidate for spot
+        cpu_req = sum(
+            _parse_cpu(c.get("resources", {}).get("requests", {}).get("cpu", "0"))
+            for c in item["spec"].get("containers", [])
+        )
+        mem_req = sum(
+            _parse_mem(c.get("resources", {}).get("requests", {}).get("memory", "0"))
+            for c in item["spec"].get("containers", [])
+        )
+        deploy = _infer_deployment_from_pod(name)
+        on_demand_cost_h = (cpu_req / (sum(n["cpu_allocatable_m"] for n in get_node_costs()) or 1)) * (
+            sum(n["cost_per_hour"] for n in get_node_costs()) or _DEFAULT_NODE_COST
+        )
+        spot_cost_h = on_demand_cost_h * (1 - _SPOT_DISCOUNT_PCT / 100)
+        saving_month = round((on_demand_cost_h - spot_cost_h) * 24 * 30, 2)
+
+        candidates.append(
+            {
+                "namespace": ns,
+                "pod": name,
+                "deployment": deploy,
+                "owner_kind": owner_kind,
+                "cpu_req_m": round(cpu_req, 1),
+                "mem_req_mi": round(mem_req, 1),
+                "on_demand_cost_month": round(on_demand_cost_h * 24 * 30, 2),
+                "spot_cost_month": round(spot_cost_h * 24 * 30, 2),
+                "saving_month": saving_month,
+                "confidence": "high" if owner_kind == "ReplicaSet" and not has_pvc else "medium",
+            }
+        )
+
+    candidates.sort(key=lambda x: x["saving_month"], reverse=True)
+
+    total_spot_savings = round(sum(c["saving_month"] for c in candidates), 2)
+    return {
+        "candidates": candidates[:30],
+        "already_spot": already_spot,
+        "on_demand_required": on_demand_required[:30],
+        "summary": {
+            "total_candidates": len(candidates),
+            "already_on_spot": len(already_spot),
+            "on_demand_required": len(on_demand_required),
+            "total_spot_savings_month": total_spot_savings,
+            "spot_discount_pct": _SPOT_DISCOUNT_PCT,
+        },
+    }
+
+
+def _get_owner_kind(pod_item: Dict) -> str:
+    """Return the ownerReference kind (e.g. ReplicaSet, StatefulSet, Job, DaemonSet)."""
+    owners = pod_item.get("metadata", {}).get("ownerReferences", [])
+    if owners:
+        return owners[0].get("kind", "")
+    return ""
+
+
+def _is_stateful_workload(pod_item: Dict) -> bool:
+    """Check if pod belongs to StatefulSet or DaemonSet."""
+    owner = _get_owner_kind(pod_item)
+    if owner in ("StatefulSet", "DaemonSet"):
+        return True
+    labels = pod_item.get("metadata", {}).get("labels", {})
+    return labels.get("app.kubernetes.io/component", "").lower() in (
+        "database",
+        "db",
+        "datastore",
+        "kafka",
+        "zookeeper",
+        "redis",
+        "elasticsearch",
+        "etcd",
+        "consul",
+        "vault",
+    )
+
+
+# =========================================================================
+# 5. CLOUD BILLING INTEGRATION (AWS / GCP / Azure)
+# =========================================================================
+
+
+def get_cloud_billing() -> Dict:
+    """Fetch cloud billing data from configured provider. Passive if unconfigured."""
+    result = {
+        "provider": None,
+        "configured": False,
+        "monthly_total": None,
+        "k8s_cluster_cost": None,
+        "breakdown": [],
+        "error": None,
+    }
+
+    if _AWS_REGION and os.environ.get("AWS_ACCESS_KEY_ID"):
+        result["provider"] = "aws"
+        result["configured"] = True
+        result.update(_fetch_aws_billing())
+    elif _GCP_PROJECT_ID:
+        result["provider"] = "gcp"
+        result["configured"] = True
+        result.update(_fetch_gcp_billing())
+    elif _AZURE_SUB_ID and os.environ.get("AZURE_TENANT_ID"):
+        result["provider"] = "azure"
+        result["configured"] = True
+        result.update(_fetch_azure_billing())
+    else:
+        result["error"] = (
+            "No cloud billing configured. Set AWS_ACCESS_KEY_ID + AWS_DEFAULT_REGION, "
+            "GCP_PROJECT_ID, or AZURE_SUBSCRIPTION_ID + AZURE_TENANT_ID."
+        )
+
+    return result
+
+
+def _fetch_aws_billing() -> Dict:
+    """Query AWS Cost Explorer for current month K8s-related costs."""
+    try:
+        import boto3
+        from datetime import datetime, timedelta
+
+        ce = boto3.client("ce", region_name=_AWS_REGION or "us-east-1")
+        now = datetime.utcnow()
+        start = now.replace(day=1).strftime("%Y-%m-%d")
+        end = now.strftime("%Y-%m-%d")
+
+        resp = ce.get_cost_and_usage(
+            TimePeriod={"Start": start, "End": end},
+            Granularity="MONTHLY",
+            Metrics=["UnblendedCost"],
+            GroupBy=[{"Type": "DIMENSION", "Key": "SERVICE"}],
+        )
+        total = 0.0
+        k8s_cost = 0.0
+        breakdown = []
+        for group in resp.get("ResultsByTime", [{}])[0].get("Groups", []):
+            svc = group["Keys"][0]
+            amt = float(group["Metrics"]["UnblendedCost"]["Amount"])
+            total += amt
+            if any(k in svc.lower() for k in ("eks", "ec2", "elastic load", "ebs", "ecr")):
+                k8s_cost += amt
+            breakdown.append({"service": svc, "cost": round(amt, 2)})
+
+        breakdown.sort(key=lambda x: x["cost"], reverse=True)
+        return {
+            "monthly_total": round(total, 2),
+            "k8s_cluster_cost": round(k8s_cost, 2),
+            "breakdown": breakdown[:15],
+        }
+    except ImportError:
+        return {"error": "boto3 not installed. pip install boto3 to enable AWS billing."}
+    except Exception as exc:
+        return {"error": f"AWS Cost Explorer: {exc}"}
+
+
+def _fetch_gcp_billing() -> Dict:
+    """Query GCP BigQuery billing export (standard pattern)."""
+    try:
+        from google.cloud import bigquery
+
+        client = bigquery.Client(project=_GCP_PROJECT_ID)
+        query = f"""
+        SELECT service.description AS service, SUM(cost) AS cost
+        FROM `{_GCP_PROJECT_ID}.billing_export.gcp_billing_export_v1_*`
+        WHERE _TABLE_SUFFIX >= FORMAT_DATE('%Y%m%d', DATE_TRUNC(CURRENT_DATE(), MONTH))
+        GROUP BY service ORDER BY cost DESC LIMIT 15
+        """
+        rows = client.query(query).result()
+        total = 0.0
+        k8s_cost = 0.0
+        breakdown = []
+        for row in rows:
+            svc = row["service"]
+            amt = float(row["cost"])
+            total += amt
+            if any(
+                k in svc.lower()
+                for k in ("kubernetes", "compute", "persistent", "load balancing", "container registry")
+            ):
+                k8s_cost += amt
+            breakdown.append({"service": svc, "cost": round(amt, 2)})
+        return {
+            "monthly_total": round(total, 2),
+            "k8s_cluster_cost": round(k8s_cost, 2),
+            "breakdown": breakdown,
+        }
+    except ImportError:
+        return {"error": "google-cloud-bigquery not installed. pip install google-cloud-bigquery."}
+    except Exception as exc:
+        return {"error": f"GCP Billing: {exc}"}
+
+
+def _fetch_azure_billing() -> Dict:
+    """Query Azure Cost Management REST API."""
+    try:
+        import requests as _req
+        from datetime import datetime
+
+        tenant = os.environ.get("AZURE_TENANT_ID", "")
+        client_id = os.environ.get("AZURE_CLIENT_ID", "")
+        client_secret = os.environ.get("AZURE_CLIENT_SECRET", "")
+
+        token_resp = _req.post(
+            f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token",
+            data={
+                "grant_type": "client_credentials",
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "scope": "https://management.azure.com/.default",
+            },
+            timeout=15,
+        )
+        token = token_resp.json().get("access_token", "")
+        if not token:
+            return {"error": "Azure OAuth failed — check AZURE_TENANT_ID/CLIENT_ID/CLIENT_SECRET."}
+
+        now = datetime.utcnow()
+        start = now.replace(day=1).strftime("%Y-%m-%dT00:00:00+00:00")
+        end = now.strftime("%Y-%m-%dT23:59:59+00:00")
+
+        cost_resp = _req.post(
+            f"https://management.azure.com/subscriptions/{_AZURE_SUB_ID}"
+            f"/providers/Microsoft.CostManagement/query?api-version=2023-11-01",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json={
+                "type": "ActualCost",
+                "timeframe": "Custom",
+                "timePeriod": {"from": start, "to": end},
+                "dataset": {
+                    "granularity": "None",
+                    "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}},
+                    "grouping": [{"type": "Dimension", "name": "ServiceName"}],
+                },
+            },
+            timeout=30,
+        )
+        data = cost_resp.json()
+        rows = data.get("properties", {}).get("rows", [])
+        total = 0.0
+        k8s_cost = 0.0
+        breakdown = []
+        for row in rows:
+            svc = row[1] if len(row) > 1 else "Unknown"
+            amt = float(row[0]) if row else 0.0
+            total += amt
+            if any(
+                k in str(svc).lower()
+                for k in ("kubernetes", "virtual machine", "load balancer", "managed disk", "container")
+            ):
+                k8s_cost += amt
+            breakdown.append({"service": str(svc), "cost": round(amt, 2)})
+        breakdown.sort(key=lambda x: x["cost"], reverse=True)
+        return {
+            "monthly_total": round(total, 2),
+            "k8s_cluster_cost": round(k8s_cost, 2),
+            "breakdown": breakdown[:15],
+        }
+    except ImportError:
+        return {"error": "requests not installed for Azure billing."}
+    except Exception as exc:
+        return {"error": f"Azure Cost Management: {exc}"}
+
+
+# =========================================================================
+# COMPREHENSIVE COST OPTIMIZATION REPORT
+# =========================================================================
+
+
+def full_cost_report() -> Dict:
+    """Comprehensive cost optimization report combining all analyses."""
+    summary = cluster_cost_summary()
+    overprov = get_overprov_pods()
+    orphans = get_orphan_resources()
+    rightsize = get_rightsize_recommendations()
+    spot = get_spot_candidates()
+    billing = get_cloud_billing()
+
+    total_savings = (
+        rightsize["total_projected_savings"]
+        + spot["summary"].get("total_spot_savings_month", 0)
+        + sum(lb.get("estimated_cost_month", 0) for lb in orphans["orphan_load_balancers"])
+        + sum(ns.get("cost_per_month", 0) for ns in orphans["idle_namespaces"])
+    )
+
+    return {
+        "cluster_summary": summary,
+        "overprov_pods": overprov[:20],
+        "orphan_resources": orphans,
+        "rightsize": rightsize,
+        "spot_candidates": spot,
+        "cloud_billing": billing,
+        "total_projected_savings_month": round(total_savings, 2),
+    }
+
+
+def build_full_llm_summary() -> str:
+    """Extended LLM summary including all cost optimization signals."""
+    try:
+        report = full_cost_report()
+    except Exception as exc:
+        return f"FinOps data unavailable: {exc}"
+
+    s = report["cluster_summary"]
+    lines = [
+        f"CLUSTER COST: ${s['total_cost_per_month']}/month (${s['total_cost_per_hour']}/hr · {s['total_nodes']} nodes)",
+        f"AVG EFFICIENCY: {s['avg_efficiency_pct']}%",
+        f"TOTAL PROJECTED SAVINGS: ${report['total_projected_savings_month']}/month",
+    ]
+
+    # Over-provisioned pods
+    overprov = report["overprov_pods"]
+    if overprov:
+        lines.append(f"\nOVER-PROVISIONED PODS ({len(overprov)}):")
+        for p in overprov[:10]:
+            lines.append(
+                f"  {p['namespace']}/{p['pod']}: "
+                f"CPU {p['cpu_act_m']}m/{p['cpu_req_m']}m ({p['cpu_ratio_pct']}%) "
+                f"MEM {p['mem_act_mi']:.0f}Mi/{p['mem_req_mi']:.0f}Mi ({p['mem_ratio_pct']}%) "
+                f"[{p['severity']}]"
+            )
+
+    # Right-size recommendations
+    rs = report["rightsize"]
+    if rs["pod_recommendations"]:
+        lines.append(f"\nRIGHT-SIZE RECOMMENDATIONS (saving ${rs['total_projected_savings']}/mo):")
+        for r in rs["pod_recommendations"][:5]:
+            lines.append(f"  {r['namespace']}/{r['pod']}: {r['kubectl_cmd']}  → save ${r['cost_save_month']}/mo")
+
+    # Orphan resources
+    orphans = report["orphan_resources"]
+    if orphans["unused_pvcs"]:
+        lines.append(f"\nUNUSED PVCs ({len(orphans['unused_pvcs'])}):")
+        for pvc in orphans["unused_pvcs"][:5]:
+            lines.append(f"  {pvc['namespace']}/{pvc['name']} ({pvc['capacity']}, {pvc['age_days']}d old)")
+    if orphans["orphan_load_balancers"]:
+        lines.append(f"\nORPHAN LOAD BALANCERS ({len(orphans['orphan_load_balancers'])}):")
+        for lb in orphans["orphan_load_balancers"]:
+            lines.append(f"  {lb['namespace']}/{lb['name']} (~${lb['estimated_cost_month']}/mo)")
+    if orphans["idle_namespaces"]:
+        lines.append(f"\nIDLE NAMESPACES ({len(orphans['idle_namespaces'])}):")
+        for ns in orphans["idle_namespaces"]:
+            lines.append(
+                f"  {ns['namespace']}: {ns['pod_count']} pods, "
+                f"CPU {ns['cpu_act_m']}m, MEM {ns['mem_act_mi']}Mi → ${ns['cost_per_month']}/mo"
+            )
+
+    # Spot candidates
+    sc = report["spot_candidates"]["summary"]
+    if sc.get("total_candidates", 0) > 0:
+        lines.append(
+            f"\nSPOT/PREEMPTIBLE CANDIDATES ({sc['total_candidates']} pods, "
+            f"saving ${sc['total_spot_savings_month']}/mo at {sc['spot_discount_pct']}% discount):"
+        )
+        for c in report["spot_candidates"]["candidates"][:5]:
+            lines.append(
+                f"  {c['namespace']}/{c['pod']}: ${c['on_demand_cost_month']}/mo → "
+                f"${c['spot_cost_month']}/mo (save ${c['saving_month']}/mo) [{c['confidence']}]"
+            )
+
+    # Cloud billing
+    cb = report["cloud_billing"]
+    if cb.get("configured") and not cb.get("error"):
+        lines.append(f"\nCLOUD BILLING ({cb['provider'].upper()}):")
+        lines.append(f"  Total: ${cb['monthly_total']}/mo  K8s-related: ${cb['k8s_cluster_cost']}/mo")
+        for b in (cb.get("breakdown") or [])[:5]:
+            lines.append(f"  {b['service']}: ${b['cost']}")
+
+    # Namespace costs
+    lines.append("\nNAMESPACE COSTS:")
+    for ns in s["namespace_costs"][:8]:
+        lines.append(
+            f"  {ns['namespace']}: ${ns['cost_per_month']}/mo  eff={ns['efficiency_pct']}%  pods={ns['pod_count']}"
+        )
+
+    return "\n".join(lines)

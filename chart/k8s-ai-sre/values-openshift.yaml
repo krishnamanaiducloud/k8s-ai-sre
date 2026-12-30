@@ -1,0 +1,56 @@
+# OpenShift-friendly overrides.
+# Compose:
+#   helm upgrade --install sre ./chart/k8s-ai-sre -n ai --create-namespace -f values-openshift.yaml
+
+profile: openshift
+platform:
+  target: openshift
+
+openshift:
+  enabled: true
+  randomUidCompatible: true
+  scc:
+    createRoleBinding: false
+    name: restricted-v2
+  route:
+    enabled: true
+    host: ""
+    tls:
+      enabled: true
+      termination: edge
+      insecureEdgeTerminationPolicy: Redirect
+
+service:
+  type: ClusterIP
+
+rbac:
+  scope: cluster
+  readSecrets: false
+
+# OpenShift restricted-v2 allocates a project-specific random UID. Do not
+# force runAsUser/runAsGroup; keep container-level hardening.
+podSecurityContext: null
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop: [ALL]
+
+ollama:
+  enabled: false
+
+config:
+  security:
+    insecureDemoMode: false
+  ollamaUrl: "http://ollama.ai.svc.cluster.local:11434/api/generate"
+  rightSizing:
+    window: "2d"
+    step: "10m"
+    excludeNamespaces: "openshift,openshift-apiserver,openshift-authentication,openshift-console,openshift-dns,openshift-etcd,openshift-ingress,openshift-kube-apiserver,openshift-kube-controller-manager,openshift-kube-scheduler,openshift-machine-api,openshift-monitoring"
+
+metrics:
+  podMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false

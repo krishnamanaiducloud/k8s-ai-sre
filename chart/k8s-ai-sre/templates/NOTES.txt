@@ -1,0 +1,57 @@
+K8s AI SRE has been installed.
+
+Release: {{ .Release.Name }}
+Namespace: {{ include "k8s-ai-sre.namespace" . }}
+Profile: {{ default "default" .Values.profile }}
+Platform target: {{ default "generic" .Values.platform.target }}
+
+Service:
+  kubectl -n {{ include "k8s-ai-sre.namespace" . }} get svc {{ include "k8s-ai-sre.fullname" . }}
+
+Port-forward UI:
+  kubectl -n {{ include "k8s-ai-sre.namespace" . }} port-forward svc/{{ include "k8s-ai-sre.fullname" . }} 8000:{{ .Values.service.port }}
+  http://localhost:8000/ui
+
+{{- if .Values.service.uiNodePort.enabled }}
+NodePort UI:
+  kubectl -n {{ include "k8s-ai-sre.namespace" . }} get svc {{ include "k8s-ai-sre.fullname" . }}-ui
+{{- end }}
+
+{{- if .Values.openshift.route.enabled }}
+OpenShift Route:
+  oc -n {{ include "k8s-ai-sre.namespace" . }} get route {{ include "k8s-ai-sre.fullname" . }}
+{{- end }}
+
+{{- if .Values.config.auth.enabled }}
+Auth is enabled.
+{{- if .Values.auth.existingSecret }}
+Using existing auth Secret: {{ .Values.auth.existingSecret }}
+{{- else }}
+Generated auth Secret:
+  kubectl -n {{ include "k8s-ai-sre.namespace" . }} get secret {{ include "k8s-ai-sre.fullname" . }}-auth
+{{- end }}
+{{- else }}
+Auth is disabled. Enable config.auth.enabled=true before production exposure.
+{{- end }}
+
+{{- if and .Values.ollama.enabled .Values.ollama.modelPull.enabled }}
+Bundled Ollama is enabled. The post-install model pull hook will pull:
+  {{ .Values.config.ollamaModel }}
+{{- $generic := default dict .Values.config.generic }}
+{{- $genericModel := default .Values.config.ollamaModel $generic.ollamaModel }}
+{{- if ne $genericModel .Values.config.ollamaModel }}
+Generic assistant model:
+  {{ $genericModel }}
+{{- end }}
+{{- if .Values.ollama.modelPull.warmupEnabled }}
+The generic assistant model is warmed after pull to reduce first-request latency.
+{{- end }}
+{{- else if .Values.ollama.enabled }}
+Bundled Ollama is enabled, but model pull is disabled.
+{{- else }}
+Bundled Ollama is disabled. Current OLLAMA_URL:
+  {{ .Values.config.ollamaUrl }}
+{{- end }}
+
+Run chart test:
+  helm test {{ .Release.Name }} -n {{ include "k8s-ai-sre.namespace" . }}

@@ -1,0 +1,12 @@
+# RKE2 profile: generic hardened Kubernetes install. Uses the cluster default StorageClass.
+
+profile: rke2
+platform:
+  target: rke2
+
+persistence:
+  pvc:
+    storageClass: ""
+
+networkPolicy:
+  enabled: false

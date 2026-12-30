@@ -1,0 +1,67 @@
+---
+# ============================================================================
+# ArgoCD Application — GitOps-managed deployment of k8s-ai-sre.
+#
+# Prerequisites:
+#   1. ArgoCD installed in the cluster.
+#   2. This repo accessible to ArgoCD (HTTPS token or SSH key registered).
+#   3. Namespace `ai` exists OR CreateNamespace=true in syncPolicy.
+#
+# Apply with:
+#   kubectl apply -f deployment/argocd-application.yaml
+# ============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: k8s-ai-sre
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    app.kubernetes.io/part-of: k8s-ai-sre
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/krishnamanaiducloud/k8s-ai-sre.git   # change to your fork
+    targetRevision: main
+    path: chart/k8s-ai-sre
+    helm:
+      releaseName: sre
+      valueFiles:
+        - values.yaml
+        - values-prod.yaml
+      # Override individual values without touching the values files:
+      parameters:
+        - name: image.tag
+          value: "2.0.0"
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  # Don't fight the ConfigMap checksum the Helm chart injects — it's the
+  # mechanism that rolls pods on config drift.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/template/metadata/annotations/checksum~1config
+
+  revisionHistoryLimit: 10

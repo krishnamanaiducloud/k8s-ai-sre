@@ -1,0 +1,16 @@
+# Namespace-only profile: least-privilege install for teams that should not
+# inspect cluster-scoped resources such as Nodes, PVs, StorageClasses, or CRDs.
+
+profile: namespace
+platform:
+  target: generic
+
+rbac:
+  create: true
+  scope: namespace
+  readSecrets: false
+
+config:
+  auth:
+    enabled: true
+    readonlyOpen: false

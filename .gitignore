@@ -1,0 +1,86 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+venv/
+.env/
+node_modules/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Backups / scratch
+back-*
+bkp-*
+*.log
+app/_uvicorn.*
+app/_*.py
+app/data/
+/app/*.crt
+/app/*.pem
+/app/*.key
+
+# Binaries / build artifacts
+*.tgz
+app/.trivy/
+.trivy/
+
+# IDE
+.vscode/
+.idea/
+
+# Deploy state (port-forward PIDs, etc.)
+.deploy/
+.portforward/
+.verify/
+
+app/demo/*.pptx
+app/build/ui-cache/
+
+# Private state must stay outside the repository and Docker build context.
+**/.verify/
+**/.codex-artifacts/
+**/.playwright/
+**/edge-profile*/
+**/chrome-profile*/
+**/browser-profile*/
+**/User Data/
+**/Cookies*
+**/Login Data*
+**/Bookmarks*
+**/Local State
+**/Web Data*
+**/Network Persistent State
+**/storageState*.json
+**/storage-state*.json
+**/*cookie*.txt
+**/cookies*.json
+**/.env
+**/.env.*
+**/.aws/
+**/.ssh/
+**/.kube/
+**/.docker/
+**/.npmrc
+**/.netrc
+**/credentials
+**/credentials*.json
+**/service-account*.json
+**/*token*.json
+**/*token*.txt
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.sqlite*
+*.db
+*.db-shm
+*.db-wal
+*.har
+*.kubeconfig
+*.tfstate*
+.venv/
+.pytest_cache/
+.ruff_cache/

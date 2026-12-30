@@ -1,0 +1,86 @@
+{{- if and .Values.ollama.enabled .Values.ollama.modelPull.enabled -}}
+{{- $generic := default dict .Values.config.generic -}}
+{{- $llm := default dict .Values.config.llm -}}
+{{- $genericModel := default .Values.config.ollamaModel $generic.ollamaModel -}}
+{{- $extraModels := default list $llm.extraModels -}}
+# One-shot job to pull the configured model into Ollama after deploy.
+# Runs as a post-install/upgrade hook so the model is ready when the agent starts.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "k8s-ai-sre.fullname" . }}-model-pull
+  namespace: {{ include "k8s-ai-sre.namespace" . }}
+  labels:
+    {{- include "k8s-ai-sre.labels" . | nindent 4 }}
+    component: model-pull
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": hook-succeeded,before-hook-creation
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: pull
+          image: "{{ include "k8s-ai-sre.imageRef" .Values.ollama.modelPull.image }}"
+          imagePullPolicy: {{ .Values.ollama.modelPull.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              OLLAMA_BASE="http://{{ include "k8s-ai-sre.fullname" . }}-ollama:11434"
+              MAIN_MODEL={{ .Values.config.ollamaModel | quote }}
+              GENERIC_MODEL={{ $genericModel | quote }}
+              EXTRA_MODELS={{ join " " $extraModels | quote }}
+
+              pull_model() {
+                model="$1"
+                echo "Pulling model ${model}..."
+                payload="$(printf '{"name":"%s","stream":false}' "${model}")"
+                curl -fsS "${OLLAMA_BASE}/api/pull" \
+                  -d "${payload}" \
+                  -H "Content-Type: application/json" \
+                  --max-time 1800 > /dev/null
+                echo "Model ${model} is available."
+              }
+
+              warm_model() {
+                model="$1"
+                payload="$(printf '{"model":"%s","prompt":"/no_think\\nReply only: ready","stream":false,"keep_alive":"{{ .Values.config.ollamaKeepAlive }}","think":false,"options":{"num_predict":1,"num_ctx":256}}' "${model}")"
+                if curl -fsS "${OLLAMA_BASE}/api/generate" \
+                  -d "${payload}" \
+                  -H "Content-Type: application/json" \
+                  --max-time {{ default 300 .Values.ollama.modelPull.warmupTimeoutSeconds }} > /dev/null; then
+                  echo "Model ${model} is warm."
+                else
+                  echo "WARNING: model ${model} was pulled but could not be warmed within the configured timeout."
+                fi
+              }
+
+              echo "Waiting for Ollama to be ready..."
+              for i in $(seq 1 60); do
+                if curl -fsS "${OLLAMA_BASE}/api/tags" > /dev/null 2>&1; then
+                  pull_model "${MAIN_MODEL}"
+                  if [ "${GENERIC_MODEL}" != "${MAIN_MODEL}" ]; then
+                    pull_model "${GENERIC_MODEL}"
+                  fi
+                  for model in ${EXTRA_MODELS}; do
+                    if [ -n "${model}" ] && [ "${model}" != "${MAIN_MODEL}" ] && [ "${model}" != "${GENERIC_MODEL}" ]; then
+                      pull_model "${model}"
+                    fi
+                  done
+                  {{- if .Values.ollama.modelPull.warmupEnabled }}
+                  warm_model "${GENERIC_MODEL}"
+                  {{- end }}
+                  exit 0
+                fi
+                echo "  waiting... ($i/60)"
+                sleep 10
+              done
+              echo "ERROR: Ollama did not become ready in time"
+              exit 1
+{{- end }}

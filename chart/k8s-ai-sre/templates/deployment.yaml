@@ -1,0 +1,231 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "k8s-ai-sre.fullname" . }}
+  namespace: {{ include "k8s-ai-sre.namespace" . }}
+  labels:
+    {{- include "k8s-ai-sre.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
+  {{- if .Values.deployment.strategy }}
+  strategy:
+    {{- toYaml .Values.deployment.strategy | nindent 4 }}
+  {{- else if eq .Values.persistence.type "pvc" }}
+  # RWO allows concurrent pods on one node. Stop the old writer before
+  # starting the replacement, including when the claim is node-attached.
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "k8s-ai-sre.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "k8s-ai-sre.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if and .Values.config.auth.enabled (not .Values.auth.existingSecret) }}
+        {{- /* Hash explicit settings only. Re-rendering random defaults would roll pods on every upgrade. */}}
+        checksum/auth: {{ .Values.auth | toJson | sha256sum | quote }}
+        {{- end }}
+        {{- if and .Values.integrations.createSecret (not .Values.integrations.existingSecret) }}
+        {{- /* envFrom changes need a new pod. Avoid publishing a password hash. */}}
+        k8s-ai-sre.io/integrations-revision: {{ .Release.Revision | quote }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if not .Values.metrics.podMonitor.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ .Values.service.port }}"
+        prometheus.io/path: "/metrics"
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "k8s-ai-sre.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deployment.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.deployment.runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.deployment.schedulerName }}
+      schedulerName: {{ . }}
+      {{- end }}
+      dnsPolicy: {{ .Values.deployment.dnsPolicy }}
+      {{- with .Values.deployment.dnsConfig }}
+      dnsConfig:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deployment.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.deployment.terminationGracePeriodSeconds }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deployment.initContainers }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: agent
+          image: "{{ include "k8s-ai-sre.imageRef" .Values.image }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "k8s-ai-sre.fullname" . }}-config
+            {{- if .Values.config.auth.enabled }}
+            - secretRef:
+                name: {{ default (printf "%s-auth" (include "k8s-ai-sre.fullname" .)) .Values.auth.existingSecret }}
+            {{- end }}
+            {{- if or .Values.integrations.existingSecret .Values.integrations.createSecret }}
+            - secretRef:
+                name: {{ default (printf "%s-integrations" (include "k8s-ai-sre.fullname" .)) .Values.integrations.existingSecret }}
+            {{- end }}
+            {{- with .Values.deployment.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if or .Values.deployment.extraEnv .Values.config.audit.databaseUrlSecretName .Values.internalCA.existingSecret }}
+          env:
+            {{- if .Values.internalCA.existingSecret }}
+            - name: INTERNAL_CA_FILE
+              value: /var/run/k8s-ai/internal-ca/ca.crt
+            - name: INTERNAL_CA_BUNDLE_DIR
+              value: /var/run/k8s-ai/trust
+            {{- end }}
+            {{- if .Values.config.audit.databaseUrlSecretName }}
+            - name: AUDIT_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.config.audit.databaseUrlSecretName | quote }}
+                  key: {{ default "AUDIT_DATABASE_URL" .Values.config.audit.databaseUrlSecretKey | quote }}
+            {{- end }}
+            {{- with .Values.deployment.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.probes.startup.enabled }}
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: {{ .Values.probes.startup.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            {{- if .Values.internalCA.existingSecret }}
+            - name: internal-ca
+              mountPath: /var/run/k8s-ai/internal-ca
+              readOnly: true
+            - name: internal-ca-bundle
+              mountPath: /var/run/k8s-ai/trust
+            {{- end }}
+            {{- with .Values.deployment.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- with .Values.deployment.sidecars }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      volumes:
+        {{- if .Values.internalCA.existingSecret }}
+        - name: internal-ca
+          secret:
+            secretName: {{ .Values.internalCA.existingSecret | quote }}
+            items:
+              - key: {{ required "internalCA.key is required with internalCA.existingSecret" .Values.internalCA.key | quote }}
+                path: ca.crt
+        - name: internal-ca-bundle
+          emptyDir: {}
+        {{- end }}
+        - name: data
+          {{- if eq .Values.persistence.type "pvc" }}
+          persistentVolumeClaim:
+            claimName: {{ include "k8s-ai-sre.fullname" . }}-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- with .Values.deployment.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deployment.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if eq .Values.persistence.type "pvc" }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "k8s-ai-sre.fullname" . }}-data
+  namespace: {{ include "k8s-ai-sre.namespace" . }}
+  labels:
+    {{- include "k8s-ai-sre.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  accessModes: [{{ .Values.persistence.pvc.accessMode }}]
+  resources:
+    requests:
+      storage: {{ .Values.persistence.pvc.size }}
+  {{- with .Values.persistence.pvc.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+{{- end }}

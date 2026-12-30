@@ -1,0 +1,19 @@
+{{- if not (has .Values.persistence.type (list "pvc" "emptyDir")) -}}
+{{- fail "persistence.type must be pvc or emptyDir. Refusing to fall back to temporary storage." -}}
+{{- end -}}
+{{- if and (eq .Values.persistence.type "pvc") (not (has .Values.persistence.pvc.accessMode (list "ReadWriteOnce" "ReadWriteOncePod" "ReadWriteMany"))) -}}
+{{- fail "persistence.pvc.accessMode must be ReadWriteOnce, ReadWriteOncePod or ReadWriteMany. The application requires writable storage." -}}
+{{- end -}}
+{{- $singleWriter := and (eq .Values.persistence.type "pvc") (has .Values.persistence.pvc.accessMode (list "ReadWriteOnce" "ReadWriteOncePod")) -}}
+{{- $scalesOut := and .Values.autoscaling.enabled (gt (int .Values.autoscaling.maxReplicas) 1) -}}
+{{- if and $singleWriter (or (gt (int .Values.replicaCount) 1) $scalesOut) -}}
+{{- fail "A single-writer persistence.pvc requires replicaCount=1 and autoscaling disabled or autoscaling.maxReplicas=1. For multiple replicas, first configure a compatible storage and application state model." -}}
+{{- end -}}
+{{- $strategy := .Values.deployment.strategy -}}
+{{- if and $singleWriter $strategy (or (ne $strategy.type "Recreate") (hasKey $strategy "rollingUpdate")) -}}
+{{- fail "A single-writer persistence.pvc requires deployment.strategy.type=Recreate without rollingUpdate settings. Leave deployment.strategy empty to use the safe default." -}}
+{{- end -}}
+{{- $podSecurityContext := default dict .Values.podSecurityContext -}}
+{{- if and (include "k8s-ai-sre.isOpenShift" .) .Values.openshift.randomUidCompatible (hasKey $podSecurityContext "runAsUser") -}}
+{{- fail "OpenShift randomUidCompatible=true cannot use podSecurityContext.runAsUser. Set podSecurityContext=null or remove runAsUser." -}}
+{{- end -}}

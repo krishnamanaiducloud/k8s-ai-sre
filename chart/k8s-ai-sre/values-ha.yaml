@@ -1,0 +1,50 @@
+# HA profile: scale the stateless API/UI path and spread pods.
+# Local SQLite-backed history remains per pod unless you wire external/shared
+# state in the application. Keep remediation disabled unless explicitly tested.
+
+profile: ha
+platform:
+  target: generic
+
+replicaCount: 2
+
+persistence:
+  type: emptyDir
+
+config:
+  auth:
+    enabled: true
+    readonlyOpen: false
+  remediation:
+    enabled: false
+    dryRun: true
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+deployment:
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: k8s-ai-sre
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: k8s-ai-sre
+          topologyKey: kubernetes.io/hostname
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80

@@ -1,0 +1,30 @@
+# Airgap profile alias.
+#
+# Prefer values-airgapped.yaml in docs. This file exists for teams that search
+# for the shorter "airgap" spelling.
+
+profile: airgap
+platform:
+  target: airgapped
+
+image:
+  pullPolicy: IfNotPresent
+
+config:
+  trivy:
+    dockerHubMirror: ""
+  auth:
+    enabled: true
+    readonlyOpen: false
+
+ollama:
+  image:
+    pullPolicy: IfNotPresent
+  modelPull:
+    enabled: false
+    image:
+      pullPolicy: IfNotPresent
+
+tests:
+  image:
+    pullPolicy: IfNotPresent

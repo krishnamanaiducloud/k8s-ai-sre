@@ -1,0 +1,41 @@
+# Staging profile: production-like settings without aggressive lockdown.
+
+profile: staging
+platform:
+  target: generic
+
+replicaCount: 1
+
+image:
+  tag: "3.1.10"
+  pullPolicy: IfNotPresent
+
+persistence:
+  type: pvc
+  pvc:
+    size: 10Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+
+config:
+  auth:
+    enabled: true
+    readonlyOpen: false
+  logFormat: "json"
+  logLevel: "INFO"
+  remediation:
+    enabled: false
+    dryRun: true
+
+metrics:
+  podMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+
+networkPolicy:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

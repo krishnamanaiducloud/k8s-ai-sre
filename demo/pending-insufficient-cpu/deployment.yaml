@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pending-insufficient-cpu
+  namespace: ai-demo
+  labels:
+    app: pending-insufficient-cpu
+    app.kubernetes.io/part-of: k8s-ai-sre-demo
+    demo.k8s-ai-sre.io/scenario: pending-insufficient-cpu
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pending-insufficient-cpu
+  template:
+    metadata:
+      labels:
+        app: pending-insufficient-cpu
+        app.kubernetes.io/part-of: k8s-ai-sre-demo
+        demo.k8s-ai-sre.io/scenario: pending-insufficient-cpu
+    spec:
+      containers:
+        - name: cpu-hungry
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c", "sleep 3600"]
+          resources:
+            requests:
+              cpu: "64"
+              memory: 16Mi
+            limits:
+              cpu: "64"
+              memory: 64Mi

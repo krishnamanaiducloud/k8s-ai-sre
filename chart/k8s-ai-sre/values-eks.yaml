@@ -1,0 +1,21 @@
+# EKS profile: portable defaults with EKS-friendly storage and optional ALB hints.
+# Layer with values-prod.yaml for production auth/persistence hardening.
+
+profile: eks
+platform:
+  target: eks
+
+persistence:
+  pvc:
+    storageClass: gp3
+
+ingress:
+  enabled: false
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /api/health
+
+networkPolicy:
+  enabled: false

@@ -1,0 +1,105 @@
+# OpenShift enterprise integrated profile.
+# Layer after values-prod.yaml and values-openshift.yaml.
+#
+# Supports clusters with Prometheus/Thanos, Grafana, Elasticsearch, Splunk,
+# Jaeger/Tempo/OpenTelemetry, OpenShift Service Mesh, AMQ Streams/Strimzi,
+# OpenShift GitOps/ArgoCD, and a PVC-capable StorageClass.
+#
+# Store credentials in a Secret named by integrations.existingSecret.
+
+profile: prod-openshift-integrated
+platform:
+  target: openshift
+
+integrations:
+  existingSecret: sre-integrations
+
+persistence:
+  type: pvc
+  pvc:
+    size: 20Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+
+config:
+  # OpenShift monitoring often exposes Thanos Query with OAuth/TLS.
+  # Use PROMETHEUS_TOKEN in integrations.existingSecret when required.
+  prometheusUrl: "https://thanos-querier.openshift-monitoring.svc.cluster.local:9091"
+  prometheusTimeout: 20
+
+  grafanaUrl: "http://grafana.monitoring.svc.cluster.local:3000"
+  grafanaTimeout: 20
+
+  # Prefer Jaeger or Tempo for trace querying. OTEL collector is usually an
+  # ingest endpoint; keep it configured for awareness/export.
+  jaegerUrl: "http://jaeger-query.tracing.svc.cluster.local:16686"
+  tempoUrl: ""
+  otelCollectorUrl: "http://otel-collector.observability.svc.cluster.local:4318"
+  otelExporterOtlpEndpoint: "http://otel-collector.observability.svc.cluster.local:4318"
+
+  elastic:
+    url: "https://elasticsearch-es-http.openshift-logging.svc.cluster.local:9200"
+    index: "logs-*,filebeat-*,k8s-*"
+    verifySsl: false
+
+  splunk:
+    url: "https://splunk.splunk.svc.cluster.local:8089"
+    index: "main"
+    verifySsl: false
+
+  serviceMesh:
+    enabled: true
+
+  backstage:
+    # Set to the customer Backstage route/ingress when available.
+    url: ""
+    catalogUrl: ""
+
+  argocd:
+    enabled: true
+    url: "https://openshift-gitops-server.openshift-gitops.svc.cluster.local:443"
+
+# The OpenShift profile disables bundled Ollama by default. Keep that default
+# unless you have an OpenShift random-UID-compatible Ollama image.
+ollama:
+  enabled: false
+
+metrics:
+  podMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+networkPolicy:
+  enabled: false
+
+rbac:
+  extraRules:
+    - apiGroups: ["kafka.strimzi.io"]
+      resources:
+        - kafkas
+        - kafkatopics
+        - kafkausers
+        - kafkaconnects
+        - kafkaconnectors
+        - kafkamirrormakers
+        - kafkamirrormaker2s
+        - kafkabridges
+        - kafkarebalances
+        - strimzipodsets
+      verbs: ["get", "list", "watch"]
+
+    - apiGroups: ["maistra.io"]
+      resources:
+        - servicemeshcontrolplanes
+        - servicemeshmemberrolls
+        - servicemeshmembers
+      verbs: ["get", "list", "watch"]
+
+    - apiGroups: ["operators.coreos.com"]
+      resources:
+        - clusterserviceversions
+        - subscriptions
+        - installplans
+        - operatorgroups
+      verbs: ["get", "list", "watch"]

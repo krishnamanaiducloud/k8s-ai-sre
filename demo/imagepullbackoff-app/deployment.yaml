@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imagepullbackoff-app
+  namespace: ai-demo
+  labels:
+    app: imagepullbackoff-app
+    app.kubernetes.io/part-of: k8s-ai-sre-demo
+    demo.k8s-ai-sre.io/scenario: imagepullbackoff-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: imagepullbackoff-app
+  template:
+    metadata:
+      labels:
+        app: imagepullbackoff-app
+        app.kubernetes.io/part-of: k8s-ai-sre-demo
+        demo.k8s-ai-sre.io/scenario: imagepullbackoff-app
+    spec:
+      containers:
+        - name: missing-image
+          image: ghcr.io/k8s-ai-sre/does-not-exist:demo
+          imagePullPolicy: Always
+          command: ["/bin/sh", "-c", "sleep 3600"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi

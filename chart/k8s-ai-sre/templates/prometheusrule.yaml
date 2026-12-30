@@ -1,0 +1,78 @@
+{{- if .Values.metrics.prometheusRule.enabled -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "k8s-ai-sre.fullname" . }}
+  namespace: {{ include "k8s-ai-sre.namespace" . }}
+  labels:
+    {{- include "k8s-ai-sre.labels" . | nindent 4 }}
+    {{- with .Values.metrics.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: k8s-ai-agent.recording
+      interval: 30s
+      rules:
+        - record: k8s_ai_agent:requests:rate5m
+          expr: sum by (method, path) (rate(k8s_ai_agent_requests_total[5m]))
+        - record: k8s_ai_agent:requests:error_rate5m
+          expr: |
+            sum by (method, path) (rate(k8s_ai_agent_requests_total{status=~"5.."}[5m]))
+              /
+            clamp_min(sum by (method, path) (rate(k8s_ai_agent_requests_total[5m])), 1e-9)
+        - record: k8s_ai_agent:requests:latency_p95
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le, method, path) (rate(k8s_ai_agent_request_duration_seconds_bucket[5m]))
+            )
+        - record: k8s_ai_agent:llm:latency_p95
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le) (rate(k8s_ai_agent_llm_duration_seconds_bucket[5m]))
+            )
+    - name: k8s-ai-agent.alerts
+      rules:
+        - alert: K8sAiAgentHighErrorRate
+          expr: |
+            sum(rate(k8s_ai_agent_requests_total{status=~"5.."}[5m]))
+              /
+            clamp_min(sum(rate(k8s_ai_agent_requests_total[5m])), 1e-9)
+            > 0.05
+          for: 10m
+          labels:
+            severity: warning
+            component: k8s-ai-agent
+          annotations:
+            summary: "AI agent HTTP 5xx rate > 5% for 10m"
+        - alert: K8sAiAgentSlowLLM
+          expr: k8s_ai_agent:llm:latency_p95 > 120
+          for: 15m
+          labels:
+            severity: warning
+            component: k8s-ai-agent
+          annotations:
+            summary: "AI agent p95 LLM latency > 120s for 15m"
+        - alert: K8sAiAgentEventLoopLagHigh
+          expr: |
+            histogram_quantile(
+              0.99,
+              sum by (le) (rate(k8s_ai_agent_event_loop_lag_seconds_bucket[5m]))
+            ) > 0.5
+          for: 10m
+          labels:
+            severity: warning
+            component: k8s-ai-agent
+          annotations:
+            summary: "AI agent asyncio loop lag p99 > 500ms for 10m"
+        - alert: K8sAiAgentStalledScheduler
+          expr: (time() - k8s_ai_agent_scheduler_last_run_timestamp_seconds) > 900
+          for: 5m
+          labels:
+            severity: warning
+            component: k8s-ai-agent
+          annotations:
+            summary: "Scheduler {{`{{ $labels.scheduler }}`}} hasn't run in >15m"
+{{- end -}}

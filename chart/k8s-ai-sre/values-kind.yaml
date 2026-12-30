@@ -1,0 +1,141 @@
+# Kind profile for the blessed local demo:
+#   cluster: aiops-demo
+#   namespace: ai
+#   image: k8s-ai-agent:3.1.10 loaded into kind
+# Demo-only: auth and NetworkPolicy stay relaxed so a laptop demo is fast.
+
+profile: kind
+platform:
+  target: kind
+
+rbac:
+  readSecrets: false
+
+image:
+  repository: k8s-ai-agent
+  tag: "3.1.10"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  uiNodePort:
+    enabled: true
+    port: 30800
+
+config:
+  logFormat: "text"
+  corsAllowOrigins: "*"
+  # Use a laptop-sized model for the local demo. Production values retain the
+  # larger qwen3:8b default, and external Ollama remains supported.
+  ollamaModel: "qwen3:1.7b"
+  generic:
+    ollamaModel: "qwen3:1.7b"
+    profileFastPath: true
+    maxInputChars: 4000
+    budgetSeconds: 115
+    repairEnabled: false
+    numPredict: 128
+    numCtx: 1536
+    readTimeout: 105
+    queueTimeout: 10
+    retries: 1
+    temperature: 0.0
+    llmEnabled: true
+    strictFacts: false
+  security:
+    insecureDemoMode: true
+  features:
+    profile: "demo"
+    mainEnabled: true
+    advancedEnabled: true
+    # Demo profile shows builder tools such as Terraform Factory, Pipeline
+    # Factory, and Platform Blueprint Studio. Production values keep Labs hidden.
+    labsEnabled: true
+    overridesJson: "{}"
+  # Service DNS names created by scripts/install_observability_kind.sh.
+  # Keeping these explicit makes the integration status deterministic instead
+  # of relying on backend-specific service discovery.
+  prometheusUrl: "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+  lokiUrl: "http://loki.logging.svc.cluster.local:3100"
+  grafanaUrl: "http://kube-prometheus-stack-grafana.monitoring.svc.cluster.local"
+  rag:
+    autoSeed: true
+  llm:
+    # Kind demo bundles Ollama, so enable LLM polish on top of deterministic RCA.
+    # If laptop CPU/RAM is constrained, override with:
+    #   --set config.llm.operationalEnabled=false
+    operationalEnabled: true
+    # One pod, multiple task profiles. The kind profile intentionally maps all
+    # profiles to qwen3:1.7b so the demo stays reliable on laptop CPU/RAM.
+    profileRoutingEnabled: true
+    defaultProfile: "default"
+    modelProfiles:
+      default:
+        provider: "ollama"
+        model: "qwen3:1.7b"
+        taskTypes: ["default", "quick_summary"]
+        description: "Fast local assistant profile for kind."
+      operational:
+        provider: "ollama"
+        model: "qwen3:1.7b"
+        taskTypes: ["incident_rca", "kubernetes_rca", "remediation", "basic_kubernetes"]
+        description: "Deterministic RCA polish profile for kind."
+      generic:
+        provider: "ollama"
+        model: "qwen3:1.7b"
+        taskTypes: ["generic"]
+        description: "Generic question answering profile for kind."
+      rag:
+        provider: "ollama"
+        model: "qwen3:1.7b"
+        taskTypes: ["rag", "large_document_analysis"]
+        description: "RAG-grounded synthesis profile for kind."
+      code:
+        provider: "ollama"
+        model: "qwen3:1.7b"
+        taskTypes: ["code_generation"]
+        description: "Dockerfile, Helm, YAML, and code assistance profile for kind."
+    taskProfileMap:
+      default: "default"
+      quick_summary: "default"
+      generic: "generic"
+      incident_rca: "operational"
+      kubernetes_rca: "operational"
+      remediation: "operational"
+      rag: "rag"
+      large_document_analysis: "rag"
+      code_generation: "code"
+  externalLlm:
+    enabled: false
+  auth:
+    enabled: false
+    readonlyOpen: true
+
+persistence:
+  type: emptyDir
+
+resources:
+  requests:
+    cpu: "300m"
+    memory: "512Mi"
+  limits:
+    cpu: "2"
+    memory: "2Gi"
+
+metrics:
+  podMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+networkPolicy:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+
+ollama:
+  enabled: true
+  numParallel: 1
+  persistence:
+    enabled: false

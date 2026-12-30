@@ -1,0 +1,12 @@
+# RKE profile: generic Rancher/RKE install. Uses the cluster default StorageClass.
+
+profile: rke
+platform:
+  target: rke
+
+persistence:
+  pvc:
+    storageClass: ""
+
+networkPolicy:
+  enabled: false

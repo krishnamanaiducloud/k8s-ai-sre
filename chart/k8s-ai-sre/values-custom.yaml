@@ -1,0 +1,12 @@
+# Custom/on-prem profile: neutral profile for private distributions.
+
+profile: custom
+platform:
+  target: custom
+
+persistence:
+  pvc:
+    storageClass: ""
+
+networkPolicy:
+  enabled: false

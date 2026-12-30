@@ -1,0 +1,40 @@
+# Demo profile: self-contained install with NodePort UI and bundled Ollama.
+
+profile: demo
+platform:
+  target: demo
+
+replicaCount: 1
+
+service:
+  uiNodePort:
+    enabled: true
+    port: 30800
+
+config:
+  logFormat: "text"
+  prometheusUrl: ""
+  lokiUrl: ""
+  grafanaUrl: ""
+  auth:
+    enabled: false
+
+persistence:
+  type: emptyDir
+
+metrics:
+  podMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+networkPolicy:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+
+ollama:
+  enabled: true
+  persistence:
+    enabled: false

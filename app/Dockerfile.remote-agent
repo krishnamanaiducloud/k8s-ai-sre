@@ -1,0 +1,91 @@
+# Build the official client entry point against the released Kubernetes client
+# modules. Keep the module minor/patch aligned with the pinned kubectl source.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS kubectl-builder
+ARG TARGETARCH
+ARG BUILDARCH
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOMAXPROCS=2 GOPROXY=${GOPROXY}
+WORKDIR /src
+ADD --checksum=sha256:b9660b8cacc734cf667f56fd55ae622e8f829536ac18aadf5fb1db0f8eb7edd5 https://raw.githubusercontent.com/kubernetes/kubernetes/v1.36.8/cmd/kubectl/kubectl.go /src/main.go
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    set -eu; go mod init k8s-ai-sre/tools/kubectl; \
+    go get k8s.io/kubectl@v0.36.8 k8s.io/client-go@v0.36.8 k8s.io/component-base@v0.36.8 \
+      golang.org/x/net@v0.64.0 golang.org/x/crypto@v0.60.0 golang.org/x/sys@v0.50.0 golang.org/x/text@v0.44.0 \
+      go.opentelemetry.io/otel@v1.48.0 go.opentelemetry.io/otel/trace@v1.48.0; \
+    go mod tidy; go mod verify; \
+    CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath \
+      -ldflags "-s -w -X k8s.io/client-go/pkg/version.gitVersion=v1.36.8 -X k8s.io/component-base/version.gitVersion=v1.36.8" \
+      -o /out/kubectl .; \
+    if [ "$BUILDARCH" = "$TARGETARCH" ]; then /out/kubectl version --client; fi
+
+# Backport SQLite security fixes with the same Alpine ABI and feature flags.
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS sqlite-builder
+WORKDIR /build
+RUN apk add --no-cache build-base patch readline-dev python3 'sqlite-libs=3.54.1-r2'
+ADD --checksum=sha256:926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz source.tgz
+ADD --checksum=sha256:46e7e7b7a337c404363e8129ff904dabfde5c01a45bcb9b54c08354c84efd84f https://raw.githubusercontent.com/alpinelinux/aports/ddb607fc6a9760030870a64faf14e207f5aa8b4c/main/sqlite/CVE-2026-119586.patch alpine.patch
+ADD --checksum=sha256:4830e2ce627094be922e9f6ecb76eebd2bfa0cd7b380bb9082512959c3e95cce https://github.com/sqlite/sqlite/commit/3504ed01978e059f6cdc1610d91e6ce77b59cd2b.patch upstream.patch
+ADD --checksum=sha256:c2cb51bdc6a13ec8e3c63f527ecc118d8053986ce3ac67f01453a520af969246 https://github.com/sqlite/sqlite/commit/7bc8f5b4229500618e568e3e1f83b4c9ef9113ab.patch 156328.patch
+ADD --checksum=sha256:bb64d7724b4a3c713940639cae5a8b292e1dae7bd1d8c665bf350df2c7cf0389 https://github.com/sqlite/sqlite/commit/7379e9243411a79b413267cb2420cdf38b49743e.patch 156329.patch
+ADD --checksum=sha256:0cb2c387568fc7d24ff71715801c9271682ddabec1f1e369b5184e90393d4e18 https://github.com/sqlite/sqlite/commit/8e878f8774f0280a7eb62c50f87d904c8896daf2.patch 156330.patch
+ADD --checksum=sha256:4778f806e28ebfb9a4e2b89f9a803eeec0ec0512108889a1832864212f1c4502 https://github.com/sqlite/sqlite/commit/5fcc3da9d353f49c8e1a4c59b2b4c8aa8587b57d.patch 156331.patch
+ADD --checksum=sha256:b8cd5c7f97f8dc2b29e2779afcb3387b29c992982874bd0cd2d28477a00ccfee https://github.com/sqlite/sqlite/commit/d60b63001e728dc68e255384c82e0e90c6ae0718.patch 156333.patch
+ADD --checksum=sha256:b83063466fce4c05f99300cf9d8870915dd048f72e908b10e51ae5b774a2de26 https://github.com/sqlite/sqlite/commit/d0c118d9235e3facb483eb0919665fa5a867660b.patch 156334.patch
+ADD --checksum=sha256:632d26a4a410cac73b6fdff852cbeef56cc521ecf615a9c5602e3b4782c5c429 https://github.com/sqlite/sqlite/commit/c490851f1c38d0366870d0e1befbdf1028219f8b.patch 156335.patch
+ADD --checksum=sha256:e3b32a94be1f904b073bf45bd0dbac19dab23658bd010dc464d67e19dced9efb https://github.com/sqlite/sqlite/commit/028c36f0c9d947aae67fe00aa37b7464c6596d7a.patch 154741.patch
+ADD --checksum=sha256:104d79ae121b5c9736413ecf684a8fbcd7ac81f7969617983434aeb9f69cc1c0 https://github.com/sqlite/sqlite/commit/2e21a28e8d6f579abceae3e995797a866e83356e.patch 154740.patch
+ADD --checksum=sha256:0a0e696633ed80f934a94b218636d4f70d02eb590c64a2601f0621007e4aa126 https://github.com/sqlite/sqlite/commit/2f98790dd224128726c92a5771334d50fbab5f3a.patch 154739.patch
+RUN --mount=type=bind,source=build/sqlite-backport.sh,target=/tmp/sqlite-backport.sh \
+    sh /tmp/sqlite-backport.sh
+
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS remote-files
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ca-certificates 'sqlite-libs=3.54.1-r2' 'python3>=3.14.11' py3-pip \
+ && python3 -m venv --without-pip /opt/remote \
+ && python3 -m pip --python /opt/remote install --no-cache-dir --no-compile \
+      'requests>=2.34.2' 'certifi>=2026.10.18' 'urllib3>=2.8.0' \
+ && python3 -m pip --python /opt/remote check \
+ && apk del py3-pip \
+ && /opt/remote/bin/python -c 'import requests, ssl, urllib3'
+RUN --mount=type=bind,source=build/patch_python_stdlib.py,target=/tmp/patch_python_stdlib.py \
+    python3 -B /tmp/patch_python_stdlib.py
+# Refresh the package manager separately from the cached Python dependency layer.
+RUN apk add --no-cache --upgrade 'apk-tools>=3.0.14-r0' 'libapk>=3.0.14-r0'
+# Only replace the reviewed Alpine library. Fail on package drift in the runtime.
+RUN --mount=type=bind,from=sqlite-builder,source=/out,target=/tmp/sqlite \
+    sha256sum -c /tmp/sqlite/alpine.sha256 \
+ && cp /tmp/sqlite/libsqlite3.so.3.54.1 /usr/lib/libsqlite3.so.3.54.1 \
+ && python3 -IB -c "import sqlite3; assert sqlite3.sqlite_version == '3.54.1'"
+COPY --from=kubectl-builder /out/kubectl /usr/local/bin/kubectl
+
+RUN addgroup -S agent \
+ && adduser -S -D -G agent -h /home/agent -s /sbin/nologin agent \
+ && mkdir -p /app \
+ && chown -R agent:agent /app
+FROM scratch
+COPY --from=remote-files / /
+LABEL maintainer="AI SRE Platform" description="Lightweight remote agent for multi-cluster signal collection" org.opencontainers.image.version="3.1.10"
+ENV PATH=/opt/remote/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+USER agent
+
+COPY remote_agent.py remote_health.py /app/
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    REMOTE_AGENT_VERSION="3.1.10" \
+    REMOTE_HEALTH_DIR="/tmp/ai-agent-health" \
+    CENTRAL_AGENT_URL="http://central-agent:8000" \
+    CLUSTER_NAME="" \
+    CLUSTER_TENANT="" \
+    CLUSTER_ENVIRONMENT="" \
+    CLUSTER_REGION="" \
+    COLLECT_INTERVAL="60" \
+    HEARTBEAT_INTERVAL="30" \
+    LOG_LEVEL="INFO"
+
+HEALTHCHECK --interval=60s --timeout=5s --retries=3 \
+  CMD ["python", "/app/remote_health.py", "ready"]
+
+CMD ["python", "remote_agent.py"]

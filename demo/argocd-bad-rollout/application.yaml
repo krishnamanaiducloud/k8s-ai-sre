@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: k8s-ai-sre-demo-bad-rollout
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: k8s-ai-sre-demo
+    demo.k8s-ai-sre.io/scenario: argocd-bad-rollout
+spec:
+  project: default
+  source:
+    repoURL: https://example.invalid/k8s-ai-sre-demo.git
+    targetRevision: HEAD
+    path: missing-path
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-demo
+  syncPolicy: {}

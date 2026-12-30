@@ -1,0 +1,27 @@
+# Airgapped profile: assumes images and models are preloaded or mirrored.
+
+profile: airgapped
+platform:
+  target: airgapped
+
+image:
+  pullPolicy: IfNotPresent
+
+config:
+  trivy:
+    dockerHubMirror: ""
+  auth:
+    enabled: true
+    readonlyOpen: false
+
+ollama:
+  image:
+    pullPolicy: IfNotPresent
+  modelPull:
+    enabled: false
+    image:
+      pullPolicy: IfNotPresent
+
+tests:
+  image:
+    pullPolicy: IfNotPresent

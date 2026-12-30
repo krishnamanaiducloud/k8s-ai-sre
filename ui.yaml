@@ -1,0 +1,94 @@
+---
+# K8s AI SRE — Custom React SPA UI
+#
+# Served directly by the FastAPI agent at /ui — no extra container needed.
+# The agent already runs at port 8000 and serves static/index.html at /ui.
+#
+# Port mapping:
+#   NodePort   30800  → http://<node-ip>:30800/ui
+#   kind/WSL   http://localhost:8800/ui       (via kind extraPortMappings)
+#   Port-fwd   kubectl port-forward svc/k8s-ai-sre-ui -n ai 8800:8000
+#              → http://localhost:8800/ui
+#
+# Demo side-by-side:
+#   Custom SRE UI : http://localhost:8800/ui   (this file)
+#   Open WebUI    : http://localhost:8083       (openwebui.yaml)
+#
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-ai-agent-v2
+  namespace: ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: k8s-ai-agent-v2
+  template:
+    metadata:
+      labels:
+        app: k8s-ai-agent-v2
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ai-agent-sa
+      containers:
+        - name: agent
+          image: k8s-ai-agent:latest
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn"]
+          args: ["api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+          ports:
+            - containerPort: 8000
+          # Single source of truth — defined in app/api-deployment.yaml
+          envFrom:
+            - configMapRef:
+                name: k8s-ai-agent-config
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: k8s-ai-sre-ui
+  namespace: ai
+  labels:
+    app: k8s-ai-agent-v2
+    component: custom-ui
+  annotations:
+    description: "Custom React SRE UI — chat, synthetic, logs, traces, security, maintenance"
+spec:
+  type: NodePort
+  selector:
+    app: k8s-ai-agent-v2
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      nodePort: 30800

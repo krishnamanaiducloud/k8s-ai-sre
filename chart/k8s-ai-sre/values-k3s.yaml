@@ -1,0 +1,18 @@
+# K3s profile: local-path storage and no monitoring CRD assumptions.
+
+profile: k3s
+platform:
+  target: k3s
+
+persistence:
+  pvc:
+    storageClass: local-path
+
+metrics:
+  podMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+networkPolicy:
+  enabled: false

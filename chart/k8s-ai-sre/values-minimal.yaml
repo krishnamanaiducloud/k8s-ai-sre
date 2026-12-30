@@ -1,0 +1,51 @@
+# Minimal config for quick deploy on any cluster.
+# Just the agent + bundled Ollama, no monitoring CRDs required.
+
+replicaCount: 1
+profile: minimal
+platform:
+  target: minimal
+
+image:
+  repository: k8s-ai-agent
+  tag: "3.1.10"
+
+config:
+  ollamaModel: "qwen3:8b"
+  logFormat: "text"
+  logLevel: "INFO"
+  prometheusUrl: ""
+  lokiUrl: ""
+  grafanaUrl: ""
+  auth:
+    enabled: false
+  remediation:
+    enabled: false
+    dryRun: true
+
+ollama:
+  enabled: true
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "2Gi"
+    limits:
+      cpu: "2"
+      memory: "6Gi"
+  persistence:
+    enabled: false   # emptyDir - model re-pulled on restart
+
+persistence:
+  type: emptyDir
+
+metrics:
+  podMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+networkPolicy:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false

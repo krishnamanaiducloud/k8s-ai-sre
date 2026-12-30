@@ -1,0 +1,41 @@
+{{- if .Values.tests.enabled }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "k8s-ai-sre.fullname" . }}-test-connection
+  namespace: {{ include "k8s-ai-sre.namespace" . }}
+  labels:
+    {{- /* Keep the client out of the agent Service and its egress policy. */}}
+    {{- omit (include "k8s-ai-sre.labels" . | fromYaml) "app" "app.kubernetes.io/component" | toYaml | nindent 4 }}
+    app.kubernetes.io/component: connection-test
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  {{- with .Values.image.pullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  containers:
+    - name: curl
+      image: "{{ include "k8s-ai-sre.imageRef" .Values.tests.image }}"
+      imagePullPolicy: {{ .Values.tests.image.pullPolicy }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault
+      command:
+        - sh
+        - -ec
+        - |
+          # Service endpoints can take a moment to update after a rolling restart.
+          curl -fsS --connect-timeout 3 --max-time 5 \
+            --retry 5 --retry-connrefused --retry-delay 2 --retry-max-time 20 \
+            "http://{{ include "k8s-ai-sre.fullname" . }}:{{ .Values.service.port }}/api/health"
+{{- end }}

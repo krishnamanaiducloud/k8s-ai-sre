@@ -1,0 +1,209 @@
+# ============================================================================
+# Shared configuration — consumed by both api-deployment.yaml (k8s-ai-agent)
+# and ui.yaml (k8s-ai-agent-v2) via `envFrom.configMapRef`. Single source of
+# truth for all tunables; edit here to update both deployments.
+# ============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k8s-ai-agent-config
+  namespace: ai
+  labels:
+    app.kubernetes.io/part-of: k8s-ai-sre
+data:
+  # ── LLM / Ollama ─────────────────────────────────────────────────────
+  OLLAMA_URL: "http://ollama.ai.svc.cluster.local:11434/api/generate"
+  OLLAMA_MODEL: "qwen3:4b"
+  # Generic chat always calls an LLM, but uses a smaller non-reasoning model
+  # so ordinary business/general questions return before the UI times out.
+  GENERIC_OLLAMA_MODEL: "qwen2.5:3b"
+  GENERIC_LLM_NUM_PREDICT: "512"
+  GENERIC_LLM_NUM_CTX: "768"
+  GENERIC_LLM_READ_TIMEOUT: "60"
+  GENERIC_LLM_QUEUE_TIMEOUT: "5"
+  GENERIC_LLM_RETRIES: "1"
+  GENERIC_LLM_TEMPERATURE: "0.0"
+  GENERIC_LLM_ENABLED: "true"
+  GENERIC_STRICT_FACTS: "false"
+  OLLAMA_KEEP_ALIVE: "24h"
+  # LLM reliability tuning
+  LLM_RETRIES: "1"
+  LLM_CONNECT_TIMEOUT: "10"
+  LLM_READ_TIMEOUT: "20"
+  LLM_TOTAL_BUDGET: "420"
+  LLM_MAX_CONCURRENT: "1"
+  LLM_NUM_THREAD: "4"
+  OPERATIONAL_LLM_ENABLED: "false"
+  # Outer API timeout — must be > LLM_READ_TIMEOUT so the deterministic
+  # fallback runs if the LLM times out, instead of killing the request
+  ANALYZE_TIMEOUT: "700"
+  # Larger output window for detailed RCA (default 768)
+  LLM_NUM_PREDICT: "128"
+  # Larger context window for richer cluster facts (default 4096)
+  LLM_NUM_CTX: "2048"
+  # ── Observability (passive if empty) ─────────────────────────────────
+  LOKI_URL: "http://loki.logging.svc.cluster.local:3100"
+  JAEGER_URL: ""
+  TEMPO_URL: "http://tempo.tracing.svc.cluster.local:3200"
+  OTEL_COLLECTOR_URL: "http://tempo.tracing.svc.cluster.local:4318"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo.tracing.svc.cluster.local:4318"
+  PROMETHEUS_URL: "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+  GRAFANA_URL: "http://kube-prometheus-stack-grafana.monitoring.svc.cluster.local"
+  # ── Alertmanager auto-RCA notifications ──────────────────────────────
+  SLACK_WEBHOOK_URL: ""
+  TEAMS_WEBHOOK_URL: ""
+  PAGERDUTY_ROUTING_KEY: ""
+  SNOW_INSTANCE: ""
+  SNOW_URL: ""
+  SNOW_USER: ""
+  SNOW_PASSWORD: ""
+  SNOW_TABLE: "incident"
+  AUTO_RCA_ENABLED: "true"
+  # ── SQLite paths (under /data volume) ────────────────────────────────
+  # Default here: /data is an emptyDir — works on any cluster (no
+  # StorageClass required) but is wiped on every pod restart. If you want
+  # drift baselines, snapshots, anomaly models, incident history, SLO
+  # burn-downs, etc. to survive restarts, apply api-deployment-pvc.yaml
+  # (or on kind install local-path-provisioner and use that manifest).
+  SYNTHETIC_DB: "/data/synthetic.db"
+  MAINTENANCE_DB: "/data/maintenance.db"
+  ANOMALY_DB: "/data/anomaly.db"
+  REMEDIATION_DB: "/data/remediation.db"
+  GITOPS_DB: "/data/gitops.db"
+  SLO_DB: "/data/slo.db"
+  DRIFT_DB: "/data/drift.db"
+  EXECUTIVE_HISTORY_DB: "/data/executive_history.sqlite3"
+  # ── ML Anomaly Detection ─────────────────────────────────────────────
+  ANOMALY_ENABLED: "true"
+  ANOMALY_CONTAMINATION: "0.05"
+  ANOMALY_INTERVAL_SEC: "300"
+  # ── Auto-Remediation (safe defaults: disabled + dry-run) ─────────────
+  REMEDIATION_ENABLED: "false"
+  REMEDIATION_DRY_RUN: "true"
+  REMEDIATION_COOLDOWN_MIN: "10"
+  REMEDIATION_MAX_PER_HOUR: "10"
+  REMEDIATION_NS_WHITELIST: ""
+  # ── GitOps / ArgoCD ──────────────────────────────────────────────────
+  ARGOCD_URL: ""
+  ARGOCD_TOKEN: ""
+  # ── FinOps pricing ───────────────────────────────────────────────────
+  NODE_COST_USD_PER_HOUR: "0.096"
+  NODE_COST_MAP: "{}"
+  # ── Auth (disabled by default for demo) ──────────────────────────────
+  AUTH_ENABLED: "false"
+  READONLY_OPEN: "true"
+  ADMIN_TOKEN: ""
+  VIEWER_TOKEN: ""
+  APP_SESSION_SECRET: ""
+  AUTH_SESSION_TTL_SECONDS: "28800"
+  AUTH_TRUSTED_PROXY_HEADERS: "false"
+  AUTH_DEFAULT_ROLE: "viewer"
+  AUTH_GROUP_ROLE_MAP_JSON: "{}"
+  AUTH_ROLE_PERMISSIONS_JSON: "{}"
+  AUTH_ROUTE_POLICIES_JSON: "[]"
+  RBAC_SERVICE_TOKENS_JSON: "[]"
+  OIDC_ISSUER_URL: ""
+  OIDC_JWKS_URL: ""
+  OIDC_AUDIENCE: ""
+  # ── Logging ──────────────────────────────────────────────────────────
+  # json = structured one-object-per-line (preferred in K8s for Loki/ES);
+  # text = human-readable (local dev). See app/logging_config.py.
+  LOG_FORMAT: "json"
+  LOG_LEVEL: "INFO"
+  # ── Hardening (rate limit + prompt sanitisation + token budget) ──────
+  # See app/hardening.py. Set 0 to disable any individual limiter.
+  RATE_LIMIT_PER_IP_PER_MIN: "60"
+  RATE_LIMIT_PER_TOKEN_PER_MIN: "120"
+  RATE_LIMIT_BURST: "20"
+  RATE_LIMIT_EXEMPT_PATHS: "/api/health,/metrics,/ui"
+  MAX_PROMPT_CHARS: "4000"
+  # 0 = unlimited; set to e.g. "1000000" for a 1M-token/day soft cap.
+  LLM_DAILY_TOKEN_BUDGET: "0"
+  # ── Trivy scanner (CVE + SBOM) ───────────────────────────────────────
+  # Docker Hub returns UNAUTHORIZED for anonymous pulls when rate-limited.
+  # We auto-fall-back to Google's public pull-through mirror. Set to "" to
+  # disable the fallback if your network forbids egress to Google.
+  TRIVY_DOCKERHUB_MIRROR: "mirror.gcr.io"
+  # Set to "true" to bypass registry TLS verification (self-signed certs).
+  TRIVY_INSECURE: "false"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-ai-agent
+  namespace: ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: k8s-ai-agent
+  template:
+    metadata:
+      labels:
+        app: k8s-ai-agent
+      annotations:
+        # Legacy Prometheus auto-discovery (kubernetes_sd_configs pod role).
+        # Ignored by Prometheus Operator (use a PodMonitor for that instead).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ai-agent-sa
+      containers:
+        - name: agent
+          image: k8s-ai-agent:3.1.10
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn"]
+          args: ["api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: k8s-ai-agent-config
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          # emptyDir = ephemeral. State under /data (drift baselines,
+          # anomaly models, incident history, SLO burn-downs, …) is
+          # wiped on every pod restart. For persistence, apply the
+          # companion manifest api-deployment-pvc.yaml which replaces
+          # this volume with a 5Gi PVC (requires a default StorageClass;
+          # on kind, install local-path-provisioner first).
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: k8s-ai-agent
+  namespace: ai
+spec:
+  selector:
+    app: k8s-ai-agent
+  ports:
+    - port: 8000
+      targetPort: 8000

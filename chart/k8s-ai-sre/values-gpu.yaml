@@ -1,0 +1,39 @@
+# GPU-enabled Ollama for faster inference.
+# Layer on top of any base values file:
+#   helm install sre ./chart/k8s-ai-sre -f values.yaml -f values-gpu.yaml
+
+profile: gpu
+platform:
+  target: generic
+
+ollama:
+  enabled: true
+  gpuEnabled: true
+  image:
+    repository: ollama/ollama
+    tag: "0.30.8"
+    digest: "sha256:05b6fe5143ed006d6d4abd39bdd575f962a5822bdf81e6fbb5e6894eb984ab9c"
+  resources:
+    requests:
+      cpu: "1"
+      memory: "4Gi"
+      nvidia.com/gpu: "1"
+    limits:
+      cpu: "4"
+      memory: "16Gi"
+      nvidia.com/gpu: "1"
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+  nodeSelector:
+    # Adjust to match your GPU node labels
+    # accelerator: nvidia-tesla-t4
+    {}
+
+config:
+  ollamaModel: "qwen3:8b"
+  llm:
+    readTimeout: 60
+    numThread: 8
+    maxConcurrent: 4

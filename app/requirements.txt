@@ -1,0 +1,43 @@
+# Python deps for k8s-ai-sre
+# Pin lower bounds only; let pip resolve compatible uppers.
+
+# Core API
+fastapi>=0.168.3
+uvicorn[standard]>=0.52.0
+pydantic>=2.13.4
+
+# Metrics endpoint
+prometheus-client>=0.26.0
+
+# HTTP (LLM calls, Prometheus, Confluence, etc.)
+requests>=2.34.2
+certifi>=2026.10.18
+urllib3>=2.8.0
+
+# Confluence HTML extraction
+beautifulsoup4>=4.15.0
+
+# TLS cert parsing for synthetic probes
+cryptography>=49.0.0
+
+# OIDC/JWT verification for production app RBAC
+PyJWT[crypto]>=2.15.0
+
+# Local embeddings (all-MiniLM-L6-v2) - no API key needed
+sentence-transformers>=3.4.0
+torch>=2.5.0                # CPU-only wheel used in Docker build
+transformers>=4.50.0
+
+# ML anomaly detection
+scikit-learn>=1.6.0
+numpy>=1.26.0,<2.0.0,<2.0.0
+
+# MCP server
+mcp>=2.2.0,<3.0.0
+
+pyyaml>=6.0.3
+
+# Optional PostgreSQL audit backend. SQLite remains the default for kind/local.
+psycopg[binary]>=3.2.0
+
+# redis>=5.0.0  # TODO: enable once we move to multi-replica

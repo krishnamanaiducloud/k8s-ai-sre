@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: crashloop-app
+  namespace: ai-demo
+  labels:
+    app: crashloop-app
+    app.kubernetes.io/part-of: k8s-ai-sre-demo
+spec:
+  selector:
+    app: crashloop-app
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

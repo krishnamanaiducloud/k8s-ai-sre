@@ -1,0 +1,20 @@
+# Bare-metal profile: no cloud load balancer assumptions.
+
+profile: baremetal
+platform:
+  target: baremetal
+
+service:
+  type: ClusterIP
+  uiNodePort:
+    enabled: false
+
+ingress:
+  enabled: false
+
+persistence:
+  pvc:
+    storageClass: ""
+
+networkPolicy:
+  enabled: false

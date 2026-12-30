@@ -1,0 +1,24 @@
+{
+  "name": "k8s-ai-sre",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "license:audit": "python3 scripts/license_audit.py",
+    "jsx:check": "node scripts/jsx_syntax_check.mjs",
+    "route:smoke": "python3 scripts/route_smoke.py",
+    "validate:routes": "python3 scripts/route_smoke.py",
+    "test:semantic": "python3 scripts/semantic_tests.py",
+    "validate:all": "python3 scripts/validate_all.py",
+    "lint": "python3 scripts/validate_all.py --only lint",
+    "typecheck": "python3 scripts/validate_all.py --only typecheck",
+    "test": "python3 scripts/validate_all.py --only tests",
+    "build": "python3 scripts/validate_all.py --only build",
+    "audit": "python3 scripts/validate_all.py --only dependency-audit",
+    "helm:profiles": "python3 scripts/helm_profile_tests.py",
+    "artifacthub:bundle": "python3 scripts/package_artifacthub.py"
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.29.7"
+  }
+}

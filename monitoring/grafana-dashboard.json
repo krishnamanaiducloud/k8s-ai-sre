@@ -1,0 +1,207 @@
+{
+  "annotations": {"list": []},
+  "description": "K8s AI SRE Agent — runtime health dashboard. Pair with the PrometheusRule at monitoring/prometheus-rules.yaml.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Pods up",
+      "id": 1,
+      "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+      "targets": [{
+        "expr": "count(up{job=~\".*k8s-ai-agent.*\"} == 1)",
+        "refId": "A",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "area"},
+      "fieldConfig": {"defaults": {"thresholds": {"mode": "absolute", "steps": [
+        {"color": "red", "value": null},
+        {"color": "green", "value": 1}
+      ]}}}
+    },
+    {
+      "type": "stat",
+      "title": "Request rate (req/s, 5m)",
+      "id": 2,
+      "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+      "targets": [{
+        "expr": "sum(rate(k8s_ai_agent_requests_total[5m]))",
+        "refId": "A",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "reqps", "decimals": 2}}
+    },
+    {
+      "type": "stat",
+      "title": "Error rate % (5m)",
+      "id": 3,
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+      "targets": [{
+        "expr": "100 * sum(rate(k8s_ai_agent_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(k8s_ai_agent_requests_total[5m])), 1e-9)",
+        "refId": "A",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "percent", "decimals": 2, "thresholds": {"mode": "absolute", "steps": [
+        {"color": "green", "value": null},
+        {"color": "yellow", "value": 1},
+        {"color": "red", "value": 5}
+      ]}}}
+    },
+    {
+      "type": "stat",
+      "title": "p95 request latency",
+      "id": 4,
+      "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+      "targets": [{
+        "expr": "histogram_quantile(0.95, sum by (le) (rate(k8s_ai_agent_request_duration_seconds_bucket[5m])))",
+        "refId": "A",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "s", "decimals": 2}}
+    },
+    {
+      "type": "timeseries",
+      "title": "Request rate by path",
+      "id": 10,
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 4},
+      "targets": [{
+        "expr": "sum by (path) (rate(k8s_ai_agent_requests_total[5m]))",
+        "refId": "A",
+        "legendFormat": "{{path}}",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"lineInterpolation": "smooth", "fillOpacity": 10}}}
+    },
+    {
+      "type": "timeseries",
+      "title": "p95 latency by path",
+      "id": 11,
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 4},
+      "targets": [{
+        "expr": "histogram_quantile(0.95, sum by (le, path) (rate(k8s_ai_agent_request_duration_seconds_bucket[5m])))",
+        "refId": "A",
+        "legendFormat": "{{path}}",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "s", "custom": {"lineInterpolation": "smooth", "fillOpacity": 0}}}
+    },
+    {
+      "type": "timeseries",
+      "title": "In-flight requests",
+      "id": 12,
+      "gridPos": {"h": 6, "w": 8, "x": 0, "y": 12},
+      "targets": [{
+        "expr": "k8s_ai_agent_in_flight_requests",
+        "refId": "A",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Event loop lag (p99)",
+      "id": 13,
+      "gridPos": {"h": 6, "w": 8, "x": 8, "y": 12},
+      "targets": [{
+        "expr": "histogram_quantile(0.99, sum by (le) (rate(k8s_ai_agent_event_loop_lag_seconds_bucket[5m])))",
+        "refId": "A",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "type": "timeseries",
+      "title": "Scheduler freshness (s since last run)",
+      "id": 14,
+      "gridPos": {"h": 6, "w": 8, "x": 16, "y": 12},
+      "targets": [{
+        "expr": "time() - k8s_ai_agent_scheduler_last_run_timestamp_seconds",
+        "refId": "A",
+        "legendFormat": "{{scheduler}}",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "type": "timeseries",
+      "title": "LLM calls by outcome",
+      "id": 20,
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 18},
+      "targets": [{
+        "expr": "sum by (outcome) (rate(k8s_ai_agent_llm_calls_total[5m]))",
+        "refId": "A",
+        "legendFormat": "{{outcome}}",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"fillOpacity": 20, "stacking": {"mode": "normal"}}}}
+    },
+    {
+      "type": "timeseries",
+      "title": "LLM p95 latency",
+      "id": 21,
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 18},
+      "targets": [{
+        "expr": "histogram_quantile(0.95, sum by (le) (rate(k8s_ai_agent_llm_duration_seconds_bucket[5m])))",
+        "refId": "A",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "type": "timeseries",
+      "title": "LLM tokens (cumulative, 1h)",
+      "id": 22,
+      "gridPos": {"h": 6, "w": 12, "x": 0, "y": 26},
+      "targets": [{
+        "expr": "sum by (direction) (increase(k8s_ai_agent_llm_tokens_total[1h]))",
+        "refId": "A",
+        "legendFormat": "{{direction}}",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Rate-limit hits",
+      "id": 23,
+      "gridPos": {"h": 6, "w": 12, "x": 12, "y": 26},
+      "targets": [{
+        "expr": "sum by (bucket, rule) (rate(k8s_ai_agent_rate_limit_hits_total[5m]))",
+        "refId": "A",
+        "legendFormat": "{{bucket}} / {{rule}}",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
+      }]
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["k8s-ai-sre", "sre", "observability"],
+  "templating": {"list": [
+    {
+      "current": {"selected": true, "text": "Prometheus", "value": "prometheus"},
+      "hide": 0,
+      "includeAll": false,
+      "label": "Datasource",
+      "multi": false,
+      "name": "DS_PROMETHEUS",
+      "options": [],
+      "query": "prometheus",
+      "queryValue": "",
+      "refresh": 1,
+      "regex": "",
+      "skipUrlSync": false,
+      "type": "datasource"
+    }
+  ]},
+  "time": {"from": "now-1h", "to": "now"},
+  "timepicker": {},
+  "timezone": "",
+  "title": "K8s AI SRE Agent — Runtime Health",
+  "uid": "k8s-ai-sre-agent",
+  "version": 1,
+  "weekStart": ""
+}

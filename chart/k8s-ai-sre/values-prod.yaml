@@ -1,0 +1,154 @@
+# Production/pilot overrides for k8s-ai-sre.
+# Compose: `helm upgrade --install sre ./chart/k8s-ai-sre -n ai --create-namespace -f values-prod.yaml`
+
+profile: prod
+platform:
+  target: generic
+
+# The app stores local operational state under /data. Keep production single
+# replica unless you add external/shared state for those stores.
+replicaCount: 1
+
+image:
+  pullPolicy: IfNotPresent
+
+rbac:
+  # Keep cluster-wide read visibility for RCA, but do not inspect Secret values
+  # unless a customer explicitly approves that scope.
+  scope: cluster
+  readSecrets: false
+
+# Persistence across pod restarts.
+persistence:
+  type: pvc
+  pvc:
+    size: 10Gi
+    # storageClass: gp3   # uncomment + set to cluster default
+
+# Enable auth - random tokens land in a Secret owned by the chart.
+config:
+  auth:
+    enabled: true
+    readonlyOpen: false
+    sessionTtlSeconds: 28800
+  corsAllowOrigins: "https://ai-sre.example.com"
+  audit:
+    enabled: true
+    backend: "sqlite"
+    dbPath: "/data/audit.db"
+    databaseUrlSecretName: ""
+    databaseUrlSecretKey: "AUDIT_DATABASE_URL"
+    retentionDays: 180
+    strict: false
+    maxMetadataChars: 12000
+  features:
+    profile: "production"
+    mainEnabled: true
+    advancedEnabled: false
+    labsEnabled: false
+    overridesJson: "{}"
+  logFormat: "json"
+  logLevel: "INFO"
+  # Keep remediation disabled unless you explicitly whitelisted namespaces.
+  remediation:
+    enabled: false
+    dryRun: true
+  rightSizing:
+    window: "7d"
+    step: "30m"
+    excludeContainers: "istio-proxy,linkerd-proxy"
+  llm:
+    dailyTokenBudget: 5000000   # 5M tokens/day soft cap
+  externalLlm:
+    # Disabled unless the customer explicitly approves sending prompt context
+    # to an external LLM endpoint. Put EXTERNAL_LLM_API_KEY in an existing
+    # integrations Secret, or set integrations.secret.externalLlmApiKey only
+    # for non-production testing.
+    enabled: false
+    provider: "openai-compatible"
+    baseUrl: ""
+    model: ""
+    requireApiKey: true
+  backstage:
+    # Optional developer portal integration. Put BACKSTAGE_TOKEN in an
+    # existing integrations Secret when token auth is required.
+    url: ""
+    catalogUrl: ""
+  # Tighter rate limits.
+  rateLimit:
+    perIpPerMin: 30
+    perTokenPerMin: 120
+  security:
+    insecureDemoMode: false
+
+# Prefer an existing Secret in production. If createSecret=true, only the
+# non-empty values below are rendered into `<release>-integrations`.
+integrations:
+  existingSecret: ""
+  createSecret: false
+  secret:
+    slackWebhookUrl: ""
+    teamsWebhookUrl: ""
+    pagerdutyRoutingKey: ""
+    servicenowUser: ""
+    servicenowPassword: ""
+    externalLlmApiKey: ""
+    backstageToken: ""
+
+# PDB ensures at least one pod stays up during voluntary disruptions.
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Default-deny-ish egress; allow only DNS, kube-API, Ollama, Prometheus.
+networkPolicy:
+  enabled: true
+  ingressNamespaces: ["monitoring", "ai"]
+
+# Prometheus Operator integrations.
+metrics:
+  podMonitor:
+    enabled: true
+    labels:
+      release: prometheus
+  prometheusRule:
+    enabled: true
+    labels:
+      release: prometheus
+
+# Spread across nodes when possible.
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: k8s-ai-sre
+          topologyKey: kubernetes.io/hostname
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: "512Mi"
+  limits:
+    cpu: "2"
+    memory: "2Gi"
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+deployment:
+  extraVolumeMounts:
+    - name: tmp
+      mountPath: /tmp
+    - name: trivy-cache
+      mountPath: /home/sre/.cache
+  extraVolumes:
+    - name: tmp
+      emptyDir: {}
+    - name: trivy-cache
+      emptyDir: {}

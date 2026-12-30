@@ -1,0 +1,205 @@
+spec:
+  template:
+    metadata:
+      annotations:
+        k8s-ai-sre/api-compat-hotfix: "rag-mcp-response-shape-v3"
+    spec:
+      initContainers:
+        - name: patch-api-compat
+          image: k8s-ai-agent:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              set -eu
+              cp /app/api.py /patched-api/api.py
+              python - <<'PY'
+              import re
+              from pathlib import Path
+
+              path = Path("/patched-api/api.py")
+              text = path.read_text(encoding="utf-8")
+
+              rag_block = '''@app.post("/api/rag/query")
+              async def rag_query(request: Request):
+                  """Query the RAG knowledge base directly."""
+                  import rag_store
+                  body = await request.json()
+                  query = body.get("query", "")
+                  k = body.get("k", 5)
+                  if not query:
+                      return {"hits": [], "available": rag_store.is_available()}
+                  if not rag_store.is_available():
+                      return {"hits": [], "available": False, "message": "RAG store not initialized. Index documents first."}
+                  try:
+                      stats = rag_store.get_stats()
+                      if stats.get("error"):
+                          _reset_rag_store(rag_store)
+                      hits = rag_store.retrieve(query, k=k)
+                      if not hits:
+                          _reset_rag_store(rag_store)
+                          hits = rag_store.retrieve(query, k=k)
+                      return {"hits": hits, "available": True, "count": len(hits)}
+                  except Exception as e:
+                      return {"hits": [], "available": True, "error": str(e)}
+
+
+              def _reset_rag_store(rag_store_module):
+                  """Drop cached Chroma handles so the next call reopens the persistent store."""
+                  for attr in ("_collection", "_chroma_client"):
+                      if hasattr(rag_store_module, attr):
+                          setattr(rag_store_module, attr, None)
+
+
+              def _rag_stats_fallback():
+                  import os
+                  import chromadb
+                  from chromadb.config import Settings
+
+                  store_path = os.environ.get("RAG_STORE_PATH", os.path.join(os.path.expanduser("~"), ".k8s_sre_rag"))
+                  collection_name = os.environ.get("RAG_COLLECTION", "sre_sops")
+                  client = chromadb.PersistentClient(
+                      path=store_path,
+                      settings=Settings(anonymized_telemetry=False),
+                  )
+                  collection = client.get_or_create_collection(
+                      name=collection_name,
+                      metadata={"hnsw:space": "cosine"},
+                  )
+                  return {
+                      "collection": collection_name,
+                      "store_path": store_path,
+                      "total_chunks": collection.count(),
+                      "model": "all-MiniLM-L6-v2",
+                  }
+
+
+              def _normalize_rag_stats(stats):
+                  if not isinstance(stats, dict):
+                      stats = {}
+                  if "document_count" not in stats and "total_chunks" in stats:
+                      stats["document_count"] = stats["total_chunks"]
+                  if "document_count" not in stats:
+                      stats["document_count"] = 0
+                  return stats
+
+
+              @app.get("/api/rag/documents")
+              async def rag_documents(limit: int = 100):
+                  """List indexed RAG documents with clickable source metadata for the UI."""
+                  import rag_store
+
+                  if not rag_store.is_available():
+                      return {"available": False, "documents": [], "count": 0}
+
+                  try:
+                      stats = rag_store.get_stats()
+                      if stats.get("error"):
+                          _reset_rag_store(rag_store)
+                      collection = rag_store._get_collection()
+                      records = collection.get(
+                          limit=max(1, min(limit, 250)),
+                          include=["documents", "metadatas"],
+                      )
+                      ids = records.get("ids", [])
+                      texts = records.get("documents", [])
+                      metadatas = records.get("metadatas", [])
+                      documents = []
+                      for doc_id, text, meta in zip(ids, texts, metadatas):
+                          meta = meta or {}
+                          labels = [label for label in meta.get("labels", "").split(",") if label]
+                          documents.append(
+                              {
+                                  "id": doc_id,
+                                  "title": meta.get("title") or doc_id,
+                                  "url": meta.get("url", ""),
+                                  "space": meta.get("space", ""),
+                                  "labels": labels,
+                                  "text": text or "",
+                              }
+                          )
+                      documents.sort(key=lambda item: item["title"].lower())
+                      return {"available": True, "documents": documents, "count": len(documents)}
+                  except Exception as exc:
+                      return {"available": True, "documents": [], "count": 0, "error": str(exc)}
+
+
+              @app.get("/api/rag/status")
+              async def rag_status():
+                  """RAG store health and stats."""
+                  import rag_store
+                  available = rag_store.is_available()
+                  stats = {}
+                  if available:
+                      try:
+                          stats = rag_store.get_stats()
+                          if stats.get("error"):
+                              _reset_rag_store(rag_store)
+                              stats = rag_store.get_stats()
+                          if stats.get("error"):
+                              stats = _rag_stats_fallback()
+                      except Exception as exc:
+                          try:
+                              _reset_rag_store(rag_store)
+                              stats = _rag_stats_fallback()
+                          except Exception as fallback_exc:
+                              stats = {
+                                  "error": str(fallback_exc or exc),
+                                  "total_chunks": 0,
+                              }
+                      stats = _normalize_rag_stats(stats)
+                  return {"available": available, "stats": stats}
+
+
+              '''
+
+              rag_start = text.find('@app.post("/api/rag/query")')
+              rag_end = text.find('@app.post("/api/rca/enhanced")', rag_start)
+              if rag_start != -1 and rag_end != -1:
+                  text = text[:rag_start] + rag_block + text[rag_end:]
+
+              # Keep MCP status backward/forward compatible too. Older UI expects
+              # tools_count; newer code can consume either the count or the names.
+              start = text.find("async def api_mcp_status")
+              end = text.find('@app.get("/api/mcp/tools")', start)
+              if start != -1 and end != -1:
+                  block = text[start:end]
+                  if '"tools_count":' not in block:
+                      block = block.replace(
+                          '            "tools": len(tools),\n'
+                          '            "resources": len(resources),\n',
+                          '            "tools": len(tools),\n'
+                          '            "tools_count": len(tools),\n'
+                          '            "resources": len(resources),\n'
+                          '            "resources_count": len(resources),\n',
+                          1,
+                      )
+                  if '"protocol": "MCP"' not in block:
+                      block = block.replace(
+                          '            "status": "active" if _mcp_mounted else "http_bridge",\n',
+                          '            "status": "active" if _mcp_mounted else "http_bridge",\n'
+                          '            "protocol": "MCP",\n'
+                          '            "endpoint": "/mcp/sse" if _mcp_mounted else "/api/mcp/call",\n',
+                          1,
+                      )
+                  text = text[:start] + block + text[end:]
+
+              path.write_text(text, encoding="utf-8")
+              print("patched API compatibility for RAG/MCP response shapes")
+              PY
+          volumeMounts:
+            - name: api-patched
+              mountPath: /patched-api
+      containers:
+        - name: agent
+          volumeMounts:
+            - name: api-patched
+              mountPath: /app/api.py
+              subPath: api.py
+      volumes:
+        - name: api-patched
+          emptyDir: {}

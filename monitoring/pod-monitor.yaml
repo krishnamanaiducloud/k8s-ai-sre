@@ -1,0 +1,43 @@
+---
+# ============================================================================
+# PodMonitor — for clusters running the Prometheus Operator (kube-prometheus,
+# OpenShift, Rancher). Replaces the legacy `prometheus.io/scrape` annotations
+# (which are ignored by Prometheus Operator unless additionalScrapeConfigs is
+# set up).
+#
+# Apply only if your Prometheus Operator's Prometheus CR has either:
+#   spec.podMonitorSelectorNilUsesHelmValues: false
+# or a podMonitorSelector matching the labels below.
+# ============================================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: k8s-ai-agent
+  namespace: ai
+  labels:
+    app.kubernetes.io/part-of: k8s-ai-sre
+    release: prometheus   # kube-prometheus-stack default selector
+spec:
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [k8s-ai-agent, k8s-ai-agent-v2]
+  namespaceSelector:
+    matchNames: [ai]
+  podMetricsEndpoints:
+    - port: http          # matches containerPort name; since the pod uses :8000,
+                          # either add `name: http` to the container port OR
+                          # switch to `targetPort: 8000` below.
+      targetPort: 8000
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+      honorLabels: false
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app]
+          targetLabel: app
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod

@@ -1,0 +1,20 @@
+# AKS profile: portable defaults with Azure Disk CSI storage and optional nginx ingress hints.
+# Layer with values-prod.yaml for production auth/persistence hardening.
+
+profile: aks
+platform:
+  target: aks
+
+persistence:
+  pvc:
+    storageClass: managed-csi
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "32m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+
+networkPolicy:
+  enabled: false

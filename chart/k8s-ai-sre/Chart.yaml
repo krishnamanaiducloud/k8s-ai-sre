@@ -1,0 +1,71 @@
+apiVersion: v2
+name: k8s-ai-sre
+description: |
+  K8s AI SRE Platform - LLM-powered Kubernetes SRE agent with deterministic
+  correlation engine, multi-cluster federation, SLO tracking, CVE scanning,
+  GitOps reconciliation, and auto-remediation.
+
+  Runs fully on-prem with Ollama. No SaaS, no API keys required.
+
+type: application
+version: 3.1.10
+appVersion: "3.1.10"
+kubeVersion: ">=1.24.0"
+
+keywords:
+  - sre
+  - observability
+  - kubernetes
+  - llm
+  - ollama
+  - rca
+  - slo
+  - gitops
+  - finops
+
+maintainers:
+  - name: Mohankrishna Podile
+    url: https://github.com/krishnamanaiducloud
+
+home: https://artifacthub.io/packages/helm/k8s-ai-sre/k8s-ai-sre
+sources:
+  - https://github.com/krishnamanaiducloud/k8s-ai-sre
+
+annotations:
+  artifacthub.io/signKey: |
+    fingerprint: 58B25BCD190E2D6905DCCA4B012EAB6F4B8903FFEE044FB5266FBDC5296379D1
+    url: https://raw.githubusercontent.com/krishnamanaiducloud/k8s-ai-sre/main/cosign.pub
+  artifacthub.io/category: monitoring-logging
+  artifacthub.io/license: MIT
+  artifacthub.io/containsSecurityUpdates: "true"
+  artifacthub.io/links: |
+    - name: Artifact Hub
+      url: https://artifacthub.io/packages/helm/k8s-ai-sre/k8s-ai-sre
+    - name: Source
+      url: https://github.com/krishnamanaiducloud/k8s-ai-sre
+    - name: Container image
+      url: https://hub.docker.com/r/mohankrishna999/k8s-ai-agent
+  artifacthub.io/images: |
+    - name: k8s-ai-agent
+      image: docker.io/mohankrishna999/k8s-ai-agent:3.1.10
+      platforms:
+        - linux/amd64
+    - name: curl
+      image: docker.io/mohankrishna999/k8s-ai-agent@sha256:1294eeae3cbf0d6d84cad5136e964641a13ce95f84f3102ee6cfa569334afac9
+      platforms:
+        - linux/amd64
+    - name: ollama
+      image: docker.io/ollama/ollama@sha256:4dea9fb511947e24a84237bb636b0203abcb2ff0d3fbc7b4ff865deb91362131
+      platforms:
+        - linux/amd64
+        - linux/arm64
+    - name: ollama-gpu
+      image: docker.io/ollama/ollama@sha256:05b6fe5143ed006d6d4abd39bdd575f962a5822bdf81e6fbb5e6894eb984ab9c
+      platforms:
+        - linux/amd64
+        - linux/arm64
+  artifacthub.io/changes: |
+    - kind: security
+      description: Updates the embedded Helm CLI to 4.3.3 to address CVE-2026-63308.
+    - kind: changed
+      description: Uses the exact chart version for the hardened application image tag.

@@ -1,0 +1,12 @@
+# Rancher profile: generic downstream cluster install managed by Rancher.
+
+profile: rancher
+platform:
+  target: rancher
+
+persistence:
+  pvc:
+    storageClass: ""
+
+networkPolicy:
+  enabled: false

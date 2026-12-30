@@ -1,0 +1,110 @@
+# ============================================================================
+# Ollama LLM server — EPHEMERAL variant (emptyDir, qwen3:4b)
+#
+# Storage  : emptyDir (15 GiB) — models re-download on pod restart (~2 min)
+# Models   : qwen3:4b only
+# Use case : kind/WSL development, demos, CI pipelines
+#
+# For PRODUCTION (persistent models across restarts) use ollama-pvc.yaml instead,
+# which uses a PersistentVolumeClaim (10 GiB) and the larger qwen3:8b model.
+# Only apply ONE of ollama.yaml / ollama-pvc.yaml — they share the same Service name.
+# ============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+    spec:
+      # Init container: pre-pull the model so it's ready before traffic arrives
+      initContainers:
+      - name: model-pull
+        image: ollama/ollama:latest
+        command: ["/bin/sh", "-c"]
+        args:
+          - |
+            # Start Ollama server in background, pull model, then stop
+            ollama serve &
+            SERVER_PID=$!
+            sleep 5
+            echo "Pulling qwen3:4b model..."
+            ollama pull qwen3:4b
+            echo "Pulling qwen2.5:3b model..."
+            ollama pull qwen2.5:3b
+            echo "Model pulls complete."
+            kill $SERVER_PID 2>/dev/null || true
+        volumeMounts:
+        - mountPath: /root/.ollama
+          name: ollama-storage
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "512Mi"
+          limits:
+            cpu: "4"
+            memory: "8Gi"
+      containers:
+      - name: ollama
+        image: ollama/ollama:latest
+        ports:
+        - containerPort: 11434
+        env:
+        - name: OLLAMA_KEEP_ALIVE
+          value: "24h"
+        - name: OLLAMA_NUM_PARALLEL
+          value: "1"
+        - name: OLLAMA_MAX_LOADED_MODELS
+          value: "2"
+        volumeMounts:
+        - mountPath: /root/.ollama
+          name: ollama-storage
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "512Mi"
+          limits:
+            cpu: "4"
+            memory: "6Gi"
+        readinessProbe:
+          httpGet:
+            path: /api/tags
+            port: 11434
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 6
+        livenessProbe:
+          httpGet:
+            path: /api/tags
+            port: 11434
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+      volumes:
+      - name: ollama-storage
+        emptyDir:
+          sizeLimit: 15Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: ai
+spec:
+  type: NodePort
+  selector:
+    app: ollama
+  ports:
+  - port: 11434
+    targetPort: 11434
+    nodePort: 30082

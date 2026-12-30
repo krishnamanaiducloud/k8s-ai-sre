@@ -1,0 +1,237 @@
+{{- $generic := default dict .Values.config.generic }}
+{{- $llm := default dict .Values.config.llm }}
+{{- $externalLlm := default dict .Values.config.externalLlm }}
+{{- $externalProvider := default "openai-compatible" $externalLlm.provider | lower }}
+{{- $rag := default dict .Values.config.rag }}
+{{- $features := default dict .Values.config.features }}
+{{- $genericLlmEnabled := true }}
+{{- if hasKey $generic "llmEnabled" }}
+{{- $genericLlmEnabled = $generic.llmEnabled }}
+{{- end }}
+{{- $genericProfileFastPath := true }}
+{{- if hasKey $generic "profileFastPath" }}
+{{- $genericProfileFastPath = $generic.profileFastPath }}
+{{- end }}
+{{- $externalLlmEnabled := false }}
+{{- if hasKey $externalLlm "enabled" }}
+{{- $externalLlmEnabled = $externalLlm.enabled }}
+{{- end }}
+{{- $externalLlmRequireApiKey := true }}
+{{- if hasKey $externalLlm "requireApiKey" }}
+{{- $externalLlmRequireApiKey = $externalLlm.requireApiKey }}
+{{- end }}
+{{- $featureMainEnabled := true }}
+{{- if hasKey $features "mainEnabled" }}
+{{- $featureMainEnabled = $features.mainEnabled }}
+{{- end }}
+{{- $featureAdvancedEnabled := false }}
+{{- if hasKey $features "advancedEnabled" }}
+{{- $featureAdvancedEnabled = $features.advancedEnabled }}
+{{- end }}
+{{- $featureLabsEnabled := false }}
+{{- if hasKey $features "labsEnabled" }}
+{{- $featureLabsEnabled = $features.labsEnabled }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "k8s-ai-sre.fullname" . }}-config
+  namespace: {{ include "k8s-ai-sre.namespace" . }}
+  labels:
+    {{- include "k8s-ai-sre.labels" . | nindent 4 }}
+data:
+  INSTALL_PROFILE: {{ default "default" .Values.profile | quote }}
+  K8S_PLATFORM_TARGET: {{ default "generic" .Values.platform.target | quote }}
+  # Single source of truth for /api/health version reporting.
+  APP_VERSION: {{ .Chart.AppVersion | quote }}
+  # LLM / Ollama
+  {{- if and .Values.ollama.enabled (eq .Values.config.ollamaUrl "http://ollama.ai.svc.cluster.local:11434/api/generate") }}
+  OLLAMA_URL: {{ printf "http://%s-ollama.%s.svc.cluster.local:11434/api/generate" (include "k8s-ai-sre.fullname" .) (include "k8s-ai-sre.namespace" .) | quote }}
+  {{- else }}
+  OLLAMA_URL: {{ .Values.config.ollamaUrl | quote }}
+  {{- end }}
+  OLLAMA_MODEL: {{ .Values.config.ollamaModel | quote }}
+  GENERIC_OLLAMA_MODEL: {{ default .Values.config.ollamaModel $generic.ollamaModel | quote }}
+  GENERIC_LLM_NUM_PREDICT: {{ default 256 $generic.numPredict | quote }}
+  GENERIC_LLM_NUM_CTX: {{ default 1536 $generic.numCtx | quote }}
+  GENERIC_LLM_READ_TIMEOUT: {{ default 90 $generic.readTimeout | quote }}
+  GENERIC_LLM_QUEUE_TIMEOUT: {{ default 15 $generic.queueTimeout | quote }}
+  GENERIC_LLM_RETRIES: {{ default 1 $generic.retries | quote }}
+  GENERIC_LLM_TEMPERATURE: {{ default 0.0 $generic.temperature | quote }}
+  GENERIC_LLM_ENABLED: {{ $genericLlmEnabled | quote }}
+  GENERIC_PROFILE_FAST_PATH: {{ $genericProfileFastPath | quote }}
+  GENERIC_LLM_MAX_INPUT_CHARS: {{ default 4000 $generic.maxInputChars | quote }}
+  GENERIC_LLM_BUDGET_SECONDS: {{ default 120 $generic.budgetSeconds | quote }}
+  GENERIC_LLM_REPAIR_ENABLED: {{ default false $generic.repairEnabled | quote }}
+  GENERIC_STRICT_FACTS: {{ default false $generic.strictFacts | quote }}
+  OLLAMA_KEEP_ALIVE: {{ .Values.config.ollamaKeepAlive | quote }}
+  LLM_RETRIES: {{ .Values.config.llm.retries | quote }}
+  LLM_CONNECT_TIMEOUT: {{ .Values.config.llm.connectTimeout | quote }}
+  LLM_READ_TIMEOUT: {{ .Values.config.llm.readTimeout | quote }}
+  LLM_TOTAL_BUDGET: {{ .Values.config.llm.totalBudget | quote }}
+  LLM_MAX_CONCURRENT: {{ .Values.config.llm.maxConcurrent | quote }}
+  LLM_NUM_THREAD: {{ .Values.config.llm.numThread | quote }}
+  OPERATIONAL_LLM_ENABLED: {{ .Values.config.llm.operationalEnabled | quote }}
+  ANALYZE_TIMEOUT: {{ .Values.config.llm.analyzeTimeout | quote }}
+  LLM_NUM_PREDICT: {{ .Values.config.llm.numPredict | quote }}
+  LLM_NUM_CTX: {{ .Values.config.llm.numCtx | quote }}
+  LLM_DAILY_TOKEN_BUDGET: {{ .Values.config.llm.dailyTokenBudget | quote }}
+  LLM_ROUTING_ENABLED: {{ default false $llm.routingEnabled | quote }}
+  LLM_PROFILE_ROUTING_ENABLED: {{ default false $llm.profileRoutingEnabled | quote }}
+  LLM_DEFAULT_PROFILE: {{ default "default" $llm.defaultProfile | quote }}
+  LLM_MODEL_PROFILES_JSON: {{ default dict $llm.modelProfiles | toJson | quote }}
+  LLM_TASK_PROFILE_MAP_JSON: {{ default dict $llm.taskProfileMap | toJson | quote }}
+  # Optional external LLM backend. Disabled by default; API keys are injected
+  # from the integrations Secret as EXTERNAL_LLM_API_KEY, never this ConfigMap.
+  EXTERNAL_LLM_ENABLED: {{ $externalLlmEnabled | quote }}
+  EXTERNAL_LLM_PROVIDER: {{ default "openai-compatible" $externalLlm.provider | quote }}
+  EXTERNAL_LLM_BASE_URL: {{ default "" $externalLlm.baseUrl | quote }}
+  EXTERNAL_LLM_MODEL: {{ default "" $externalLlm.model | quote }}
+  EXTERNAL_LLM_REQUIRE_API_KEY: {{ $externalLlmRequireApiKey | quote }}
+  EXTERNAL_LLM_TIMEOUT: {{ default 45 $externalLlm.timeout | quote }}
+  EXTERNAL_LLM_MAX_TOKENS: {{ default 768 $externalLlm.maxTokens | quote }}
+  EXTERNAL_LLM_TEMPERATURE: {{ default 0.0 $externalLlm.temperature | quote }}
+  OPENAI_ENABLED: {{ and $externalLlmEnabled (or (eq $externalProvider "openai") (eq $externalProvider "openai-compatible")) | quote }}
+  OPENAI_ENDPOINT: {{ default "" $externalLlm.baseUrl | quote }}
+  OPENAI_MODEL: {{ default "" $externalLlm.model | quote }}
+  OPENAI_TIMEOUT: {{ default 45 $externalLlm.timeout | quote }}
+  OPENAI_MAX_TOKENS: {{ default 768 $externalLlm.maxTokens | quote }}
+  OPENAI_TEMPERATURE: {{ default 0.0 $externalLlm.temperature | quote }}
+  ANTHROPIC_ENABLED: {{ and $externalLlmEnabled (or (eq $externalProvider "anthropic") (eq $externalProvider "claude")) | quote }}
+  ANTHROPIC_ENDPOINT: {{ default "" $externalLlm.baseUrl | quote }}
+  ANTHROPIC_MODEL: {{ default "" $externalLlm.model | quote }}
+  ANTHROPIC_TIMEOUT: {{ default 45 $externalLlm.timeout | quote }}
+  ANTHROPIC_MAX_TOKENS: {{ default 768 $externalLlm.maxTokens | quote }}
+  ANTHROPIC_TEMPERATURE: {{ default 0.0 $externalLlm.temperature | quote }}
+  # RAG / private runbook knowledge
+  RAG_STORE_PATH: {{ .Values.config.rag.storePath | quote }}
+  RAG_COLLECTION: {{ .Values.config.rag.collection | quote }}
+  RAG_TOP_K: {{ .Values.config.rag.topK | quote }}
+  RAG_DEFAULT_PROFILE: {{ default "runbooks" $rag.defaultProfile | quote }}
+  RAG_PROFILES_JSON: {{ default dict $rag.profiles | toJson | quote }}
+  RAG_AUTO_SEED: {{ default false .Values.config.rag.autoSeed | quote }}
+  CONFLUENCE_URL: {{ .Values.config.rag.confluence.url | quote }}
+  CONFLUENCE_USER: {{ .Values.config.rag.confluence.user | quote }}
+  CONFLUENCE_SPACES: {{ .Values.config.rag.confluence.spaces | quote }}
+  CONFLUENCE_LABELS: {{ .Values.config.rag.confluence.labels | quote }}
+  CONFLUENCE_PAGE_IDS: {{ .Values.config.rag.confluence.pageIds | quote }}
+  CONFLUENCE_CQL: {{ .Values.config.rag.confluence.cql | quote }}
+  CONFLUENCE_MAX_PAGES: {{ .Values.config.rag.confluence.maxPages | quote }}
+  CONFLUENCE_CHUNK_SIZE: {{ .Values.config.rag.confluence.chunkSize | quote }}
+  CONFLUENCE_CHUNK_OVERLAP: {{ .Values.config.rag.confluence.chunkOverlap | quote }}
+  # Logging
+  LOG_FORMAT: {{ .Values.config.logFormat | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  CORS_ALLOW_ORIGINS: {{ default "*" .Values.config.corsAllowOrigins | quote }}
+  # Audit
+  AUDIT_ENABLED: {{ default true .Values.config.audit.enabled | quote }}
+  AUDIT_BACKEND: {{ default "sqlite" .Values.config.audit.backend | quote }}
+  AUDIT_DB: {{ default "/data/audit.db" .Values.config.audit.dbPath | quote }}
+  AUDIT_RETENTION_DAYS: {{ default 90 .Values.config.audit.retentionDays | quote }}
+  AUDIT_STRICT: {{ default false .Values.config.audit.strict | quote }}
+  AUDIT_MAX_METADATA_CHARS: {{ default 12000 .Values.config.audit.maxMetadataChars | quote }}
+  # Feature visibility only. Backend routes remain registered.
+  FEATURE_PROFILE: {{ default .Values.profile $features.profile | quote }}
+  FEATURE_MAIN_ENABLED: {{ $featureMainEnabled | quote }}
+  FEATURE_ADVANCED_ENABLED: {{ $featureAdvancedEnabled | quote }}
+  FEATURE_LABS_ENABLED: {{ $featureLabsEnabled | quote }}
+  FEATURE_FLAGS_JSON: {{ default "{}" $features.overridesJson | quote }}
+  # Observability
+  PROMETHEUS_URL: {{ .Values.config.prometheusUrl | quote }}
+  PROMETHEUS_TIMEOUT: {{ .Values.config.prometheusTimeout | quote }}
+  LOKI_URL: {{ .Values.config.lokiUrl | quote }}
+  GRAFANA_URL: {{ .Values.config.grafanaUrl | quote }}
+  GRAFANA_TIMEOUT: {{ .Values.config.grafanaTimeout | quote }}
+  JAEGER_URL: {{ .Values.config.jaegerUrl | quote }}
+  TEMPO_URL: {{ .Values.config.tempoUrl | quote }}
+  OTEL_COLLECTOR_URL: {{ .Values.config.otelCollectorUrl | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.config.otelExporterOtlpEndpoint | quote }}
+  ELASTIC_URL: {{ .Values.config.elastic.url | quote }}
+  ELASTIC_INDEX: {{ .Values.config.elastic.index | quote }}
+  ELASTIC_VERIFY_SSL: {{ .Values.config.elastic.verifySsl | quote }}
+  SPLUNK_URL: {{ .Values.config.splunk.url | quote }}
+  SPLUNK_INDEX: {{ .Values.config.splunk.index | quote }}
+  SPLUNK_VERIFY_SSL: {{ .Values.config.splunk.verifySsl | quote }}
+  SERVICE_MESH_ENABLED: {{ .Values.config.serviceMesh.enabled | quote }}
+  BACKSTAGE_URL: {{ default "" .Values.config.backstage.url | quote }}
+  BACKSTAGE_CATALOG_URL: {{ default "" .Values.config.backstage.catalogUrl | quote }}
+  # Built-in workload right-sizing
+  RIGHT_SIZING_WINDOW: {{ .Values.config.rightSizing.window | quote }}
+  RIGHT_SIZING_STEP: {{ .Values.config.rightSizing.step | quote }}
+  RIGHT_SIZING_TARGET_QUANTILE: {{ .Values.config.rightSizing.targetQuantile | quote }}
+  RIGHT_SIZING_LOWER_QUANTILE: {{ .Values.config.rightSizing.lowerQuantile | quote }}
+  RIGHT_SIZING_UPPER_QUANTILE: {{ .Values.config.rightSizing.upperQuantile | quote }}
+  RIGHT_SIZING_CPU_MARGIN: {{ .Values.config.rightSizing.cpuMargin | quote }}
+  RIGHT_SIZING_MEM_MARGIN: {{ .Values.config.rightSizing.memMargin | quote }}
+  RIGHT_SIZING_MIN_CPU_M: {{ .Values.config.rightSizing.minCpuM | quote }}
+  RIGHT_SIZING_MIN_MEM_MI: {{ .Values.config.rightSizing.minMemMi | quote }}
+  RIGHT_SIZING_NAMESPACE_LABEL: {{ .Values.config.rightSizing.namespaceLabel | quote }}
+  RIGHT_SIZING_INCLUDE_NAMESPACES: {{ .Values.config.rightSizing.includeNamespaces | quote }}
+  RIGHT_SIZING_EXCLUDE_NAMESPACES: {{ .Values.config.rightSizing.excludeNamespaces | quote }}
+  RIGHT_SIZING_EXCLUDE_CONTAINERS: {{ .Values.config.rightSizing.excludeContainers | quote }}
+  RIGHT_SIZING_CPU_USD_PER_CORE_HOUR: {{ .Values.config.rightSizing.cpuUsdPerCoreHour | quote }}
+  RIGHT_SIZING_MEM_USD_PER_GB_HOUR: {{ .Values.config.rightSizing.memUsdPerGbHour | quote }}
+  # Alertmanager
+  AUTO_RCA_ENABLED: {{ .Values.config.autoRcaEnabled | quote }}
+  SNOW_INSTANCE: {{ .Values.config.servicenow.instance | quote }}
+  SNOW_URL: {{ .Values.config.servicenow.url | quote }}
+  SNOW_TABLE: {{ .Values.config.servicenow.table | quote }}
+  # SQLite paths (under the mounted /data volume).
+  # For persistence across pod restarts, set persistence.type=pvc in values.yaml
+  # - otherwise these DBs live in an emptyDir and are wiped on every restart
+  # (including the Drift-detector baseline and anomaly-detector models).
+  SYNTHETIC_DB: "/data/synthetic.db"
+  MAINTENANCE_DB: "/data/maintenance.db"
+  ANOMALY_DB: "/data/anomaly.db"
+  REMEDIATION_DB: "/data/remediation.db"
+  GITOPS_DB: "/data/gitops.db"
+  SLO_DB: "/data/slo.db"
+  CHAT_HISTORY_DB: "/data/chat_history.db"
+  DRIFT_DB: "/data/drift.db"
+  EXECUTIVE_HISTORY_DB: "/data/executive_history.sqlite3"
+  # Anomaly detection
+  ANOMALY_ENABLED: {{ .Values.config.anomaly.enabled | quote }}
+  ANOMALY_CONTAMINATION: {{ .Values.config.anomaly.contamination | quote }}
+  ANOMALY_INTERVAL_SEC: {{ .Values.config.anomaly.intervalSec | quote }}
+  # Auto-remediation
+  REMEDIATION_ENABLED: {{ .Values.config.remediation.enabled | quote }}
+  REMEDIATION_DRY_RUN: {{ .Values.config.remediation.dryRun | quote }}
+  REMEDIATION_COOLDOWN_MIN: {{ .Values.config.remediation.cooldownMin | quote }}
+  REMEDIATION_MAX_PER_HOUR: {{ .Values.config.remediation.maxPerHour | quote }}
+  REMEDIATION_NS_WHITELIST: {{ .Values.config.remediation.nsWhitelist | quote }}
+  # GitOps
+  ARGOCD_URL: {{ .Values.config.argocd.url | quote }}
+  GITOPS_ENABLED: {{ .Values.config.argocd.enabled | quote }}
+  # FinOps
+  NODE_COST_USD_PER_HOUR: {{ .Values.config.finops.nodeCostUsdPerHour | quote }}
+  NODE_COST_MAP: {{ .Values.config.finops.nodeCostMap | quote }}
+  # Auth (token secrets injected via envFrom secret - not here)
+  AUTH_ENABLED: {{ .Values.config.auth.enabled | quote }}
+  READONLY_OPEN: {{ .Values.config.auth.readonlyOpen | quote }}
+  AUTH_SESSION_TTL_SECONDS: {{ .Values.config.auth.sessionTtlSeconds | quote }}
+  AUTH_TRUSTED_PROXY_HEADERS: {{ .Values.config.auth.trustedProxyHeaders | quote }}
+  AUTH_DEFAULT_ROLE: {{ .Values.config.auth.defaultRole | quote }}
+  AUTH_ROLE_PERMISSIONS_JSON: {{ .Values.config.auth.rolePermissionsJson | quote }}
+  AUTH_GROUP_ROLE_MAP_JSON: {{ .Values.config.auth.groupRoleMapJson | quote }}
+  AUTH_ROUTE_POLICIES_JSON: {{ .Values.config.auth.routePoliciesJson | quote }}
+  OIDC_ISSUER_URL: {{ .Values.config.auth.oidc.issuerUrl | quote }}
+  OIDC_JWKS_URL: {{ .Values.config.auth.oidc.jwksUrl | quote }}
+  OIDC_AUDIENCE: {{ .Values.config.auth.oidc.audience | quote }}
+  OIDC_ALGORITHMS: {{ .Values.config.auth.oidc.algorithms | quote }}
+  OIDC_USERNAME_CLAIM: {{ .Values.config.auth.oidc.usernameClaim | quote }}
+  OIDC_EMAIL_CLAIM: {{ .Values.config.auth.oidc.emailClaim | quote }}
+  OIDC_ROLE_CLAIM: {{ .Values.config.auth.oidc.roleClaim | quote }}
+  OIDC_GROUPS_CLAIM: {{ .Values.config.auth.oidc.groupsClaim | quote }}
+  # Rate limiting
+  RATE_LIMIT_PER_IP_PER_MIN: {{ .Values.config.rateLimit.perIpPerMin | quote }}
+  RATE_LIMIT_PER_TOKEN_PER_MIN: {{ .Values.config.rateLimit.perTokenPerMin | quote }}
+  RATE_LIMIT_BURST: {{ .Values.config.rateLimit.burst | quote }}
+  RATE_LIMIT_EXEMPT_PATHS: {{ .Values.config.rateLimit.exemptPaths | quote }}
+  MAX_PROMPT_CHARS: {{ .Values.config.maxPromptChars | quote }}
+  # Trivy
+  TRIVY_DOCKERHUB_MIRROR: {{ .Values.config.trivy.dockerHubMirror | quote }}
+  TRIVY_INSECURE: {{ .Values.config.trivy.insecure | quote }}
+  RBAC_READ_SECRETS: {{ default false .Values.rbac.readSecrets | quote }}
+  INSECURE_DEMO_MODE: {{ default false .Values.config.security.insecureDemoMode | quote }}
+  OPENSHIFT_ENABLED: {{ .Values.openshift.enabled | quote }}
+  OLLAMA_BUNDLED_ENABLED: {{ .Values.ollama.enabled | quote }}

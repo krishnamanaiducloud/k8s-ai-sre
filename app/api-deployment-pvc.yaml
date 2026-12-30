@@ -1,0 +1,113 @@
+# ============================================================================
+# OPTIONAL: Persistent /data storage for k8s-ai-agent.
+#
+# api-deployment.yaml defaults to an emptyDir so it works on any cluster
+# without a StorageClass — but every pod restart wipes drift baselines +
+# snapshots, anomaly models, incident history, SLO burn-downs, synthetic
+# probe history, and GitOps cache.
+#
+# This manifest is a SELF-CONTAINED ALTERNATIVE. Apply it INSTEAD of
+# api-deployment.yaml when you want persistence:
+#
+#   kubectl apply -f app/api-deployment.yaml        # ConfigMap + Service
+#   kubectl apply -f app/api-deployment-pvc.yaml    # PVC + Deployment (replaces)
+#
+# The Deployment resource is identical to the one in api-deployment.yaml
+# except for:
+#   - strategy: Recreate  (a RWO PVC cannot be mounted by two pods at once,
+#                          so a rolling update would deadlock)
+#   - volumes[].persistentVolumeClaim  (instead of emptyDir)
+#
+# Requirements:
+#   - A default StorageClass in the cluster. Verify with:
+#       kubectl get storageclass
+#
+#   - If the output is empty (common on bare kind / minikube), install the
+#     Rancher local-path-provisioner FIRST:
+#       kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/master/deploy/local-path-storage.yaml
+#       kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-class=true --overwrite
+#
+# To revert to ephemeral storage, re-apply api-deployment.yaml on its own
+# (kubectl apply will downgrade the strategy + swap the volume back).
+# ============================================================================
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: k8s-ai-agent-data
+  namespace: ai
+  labels:
+    app: k8s-ai-agent
+    app.kubernetes.io/part-of: k8s-ai-sre
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  # storageClassName: local-path    # uncomment to pin a specific class
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-ai-agent
+  namespace: ai
+spec:
+  replicas: 1
+  # Recreate: a ReadWriteOnce PVC can only attach to one pod at a time,
+  # so a rolling update would deadlock the new pod on volume mount.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: k8s-ai-agent
+  template:
+    metadata:
+      labels:
+        app: k8s-ai-agent
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ai-agent-sa
+      containers:
+        - name: agent
+          image: k8s-ai-agent:latest
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn"]
+          args: ["api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: k8s-ai-agent-config
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: k8s-ai-agent-data

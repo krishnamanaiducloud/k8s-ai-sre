@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-demo
+  labels:
+    app.kubernetes.io/part-of: k8s-ai-sre-demo
+    demo.k8s-ai-sre.io/enabled: "true"

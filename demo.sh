@@ -54,10 +54,12 @@ wait_for_pod() {
   local label="$1"
   local timeout="${2:-120}"
   info "Waiting for pod ${label} to be ready (timeout ${timeout}s)..."
-  kubectl wait pod -n "$NAMESPACE" -l "$label" \
-    --for=condition=Ready --timeout="${timeout}s" 2>/dev/null \
-    && success "Pod ${label} ready" \
-    || warn "Pod ${label} not ready within ${timeout}s — continuing anyway"
+  if kubectl wait pod -n "$NAMESPACE" -l "$label" \
+    --for=condition=Ready --timeout="${timeout}s" 2>/dev/null; then
+    success "Pod ${label} ready"
+  else
+    warn "Pod ${label} not ready within ${timeout}s — continuing anyway"
+  fi
 }
 
 port_forward_bg() {
@@ -76,7 +78,7 @@ port_forward_bg() {
   kubectl port-forward "svc/${svc}" -n "$NAMESPACE" \
     "${local_port}:${remote_port}" \
     --address 0.0.0.0 \
-    &>/tmp/k8s-ai-pf-${svc}.log &
+    &>"/tmp/k8s-ai-pf-${svc}.log" &
 
   local pid=$!
   echo "$pid" > "$pid_file"

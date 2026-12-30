@@ -1,14 +1,14 @@
 {
-  "digest": "sha256:b82fad108eb105abef3ee10899210d48ff5a374df1ab7d28bb4793d1352013da",
+  "digest": "sha256:c758ebeb56b94169a5b4031e646e76cbcadfb4f774e39de81ad273b43b3deb69",
   "sha256": {
-    "cdx": "5eb59cde77135a56ca078426e8effc12957906580ec2352fe9eb214bc8973044",
-    "trivy": "f10579f4ab1cf4c3041ceae0a6a42deb676f5451b0b32ca67af8c2bd22ec1a45",
-    "grype": "05f3580053570c1d5e9234df61ce0d46797c27de8511554572cf6e75511ce6fb",
-    "sbom": "69c98c4e34575358a3e7b644c74ad6f704d93a40804bf7ece690df5d5998eefc",
-    "layers": "e6b29851675f3e6365eabd7a3c2c4faa6795ae773765b04c2f89eab4de44dff7"
+    "cdx": "ed9f5c6cc5305c475b7d9a9b310409afa9957cfe1aba76032b20e02e3b04c351",
+    "trivy": "6e0bcd98c875b4f29c1f87d61ee002a46adbaf9f66dbca9de228702aec3ee41e",
+    "grype": "b5425751223714435101b5cc525a4ddb8412dc06015015181a5da8cae8862cdc",
+    "sbom": "1dccf28aa6555616cd1c858574721be977acbfb557876d9d4c37b3356fc71e5a",
+    "layers": "98ae1c906ad34168603f7e77c12fd8bc1e728d0205b619b34e422299d4dc5b8e"
   },
-  "image": "local/ah-3110-cg/k8s-ai-agent:3.1.10",
-  "created": "2026-12-30T18:33:46.532548+00:00",
+  "image": "local/ai-clean-a14d2a2/k8s-ai-agent:3.1.10",
+  "created": "2026-12-30T22:55:21.737434+00:00",
   "grype": "0.124.0",
   "grype_db": "2026-12-30T06:20:26Z",
   "trivy": "0.77.0",

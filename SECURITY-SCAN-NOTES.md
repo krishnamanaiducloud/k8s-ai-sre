@@ -1,6 +1,8 @@
 # AI SRE 3.1.10 security review (cg)
 
-Image ID `sha256:b82fad108eb105abef3ee10899210d48ff5a374df1ab7d28bb4793d1352013da` captured 2026-12-30T18:33:46.532548+00:00.
+Image ID `sha256:c758ebeb56b94169a5b4031e646e76cbcadfb4f774e39de81ad273b43b3deb69` captured 2026-12-30T22:55:21.737434+00:00.
+
+The [assessment](security/3.1.10-cg.vex.json) binds each advisory to this local image ID and the five report hashes. The registry manifest digest is recorded separately at publication.
 
 Trivy 0.77.0 DB 2026-12-29T19:07:49.010187878Z. Grype 0.124.0 DB 2026-12-30T06:20:26Z. Raw findings in direct, SBOM and all-layer order [5, 5, 5]. Raw reports are retained with the release evidence. File hashes are in the adjacent assessment JSON.
 
@@ -48,3 +50,10 @@ The Python range and file checks use PSF records and upstream files. The SQLite 
 | [CVE-2026-157324](https://cveawg.mitre.org/api/cve/CVE-2026-157324) | busybox-binsh 1.38.0-r13 | High | removed or replaced | no | Previously reported package/version absent from current findings in all four reports. Shell and applets absent in runtime checks. | Removed or replaced affected runtime component | FIXED |
 | [CVE-2026-157324](https://cveawg.mitre.org/api/cve/CVE-2026-157324) | busybox 1.38.0-r13 | High | removed or replaced | no | Previously reported package/version absent from current findings in all four reports. Shell and applets absent in runtime checks. | Removed or replaced affected runtime component | FIXED |
 | [CVE-2026-63308](https://cveawg.mitre.org/api/cve/CVE-2026-63308) | helm.sh/helm/v4 v4.2.4 | Medium | 4.3.3 | no | Helm CLI rebuilt from 4.3.3 and no current match. | Rebuilt Helm CLI | FIXED |
+
+
+## Packaged remote-agent template
+
+The production image contains an optional deployment template. Its pod runs as a non-root user with the runtime default seccomp profile, drops all capabilities and cannot escalate privileges. Health files use a small temporary volume. The root filesystem is read-only. The image supplies the default log level.
+
+Trivy found no secrets and retained one unsuppressed Medium configuration warning, KSV-0125. The optional helper image uses the maintainer’s Docker Hub namespace, outside the scanner’s default trusted registries. The main chart does not deploy that helper. Before installing a remote agent, supply an independently reviewed image from an approved registry and pin it by digest. The core image review does not attest to a remote-agent image.

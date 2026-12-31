@@ -28,7 +28,7 @@ podAnnotations: {}
 
 image:
   repository: docker.io/mohankrishna999/k8s-ai-agent
-  tag: "3.1.10"
+  tag: "3.1.11"
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
@@ -430,7 +430,7 @@ podSecurityContext:
 
 securityContext:
   allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: false   # trivy needs a writable cache under /home/sre
+  readOnlyRootFilesystem: true
   capabilities:
     drop: [ALL]
 
@@ -523,9 +523,9 @@ autoscaling:
 ollama:
   enabled: false
   image:
-    repository: ollama/ollama
-    tag: "0.32.5"
-    digest: "sha256:4dea9fb511947e24a84237bb636b0203abcb2ff0d3fbc7b4ff865deb91362131"
+    repository: docker.io/mohankrishna999/k8s-ai-agent
+    tag: "0.40.26-ollama-cpu.1"
+    digest: "sha256:5e3cb95011deabb026d93834b4f0c5cde8f55a950859fd28735430a4e7f7745c"
     pullPolicy: IfNotPresent
   numParallel: 2
   maxLoadedModels: 1
@@ -550,8 +550,8 @@ ollama:
     warmupTimeoutSeconds: 300
     image:
       repository: docker.io/mohankrishna999/k8s-ai-agent
-      tag: "3.1.10-curl"
-      digest: "sha256:1294eeae3cbf0d6d84cad5136e964641a13ce95f84f3102ee6cfa569334afac9"
+      tag: "3.1.11-curl"
+      digest: "sha256:1f6a7f82997b2e21c47e8b692ea617472d3c2419e5b2794a9aaf21bc89b194fd"
       pullPolicy: IfNotPresent
   nodeSelector: {}
   tolerations: []
@@ -563,8 +563,8 @@ tests:
   enabled: true
   image:
     repository: docker.io/mohankrishna999/k8s-ai-agent
-    tag: "3.1.10-curl"
-    digest: "sha256:1294eeae3cbf0d6d84cad5136e964641a13ce95f84f3102ee6cfa569334afac9"
+    tag: "3.1.11-curl"
+    digest: "sha256:1f6a7f82997b2e21c47e8b692ea617472d3c2419e5b2794a9aaf21bc89b194fd"
     pullPolicy: IfNotPresent
 
 extraObjects: []

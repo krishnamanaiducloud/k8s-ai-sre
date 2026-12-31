@@ -17,7 +17,7 @@ from typing import Any
 PRODUCT = {
     "name": "K8s AI SRE Enterprise Agent",
     "short_name": "K8s AI SRE",
-    "version": os.getenv("APP_VERSION") or "3.1.10",
+    "version": os.getenv("APP_VERSION") or "3.1.11",
     "positioning": "On-prem AI operations agent for Kubernetes RCA, observability, remediation, and compliance.",
     "privacy_model": "Runs inside the customer cluster with local Ollama support and no required SaaS telemetry.",
     "license_model": "MIT core with commercial support, enterprise packaging, and optional white-label/OEM terms.",

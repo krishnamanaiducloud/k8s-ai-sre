@@ -1,3 +1,24 @@
+{{- /* Keep explicit mounts (including the production overlays) in control. */ -}}
+{{- $mounts := dict -}}
+{{- $volumeNames := dict -}}
+{{- range .Values.deployment.extraVolumeMounts -}}
+  {{- $_ := set $mounts (clean .mountPath) true -}}
+{{- end -}}
+{{- range .Values.deployment.extraVolumes -}}
+  {{- $_ := set $volumeNames .name true -}}
+{{- end -}}
+{{- $writable := dict -}}
+{{- if .Values.securityContext.readOnlyRootFilesystem -}}
+  {{- range $name, $path := dict "agent-tmp" "/tmp" "agent-cache" "/home/sre/.cache" -}}
+    {{- if not (hasKey $mounts $path) -}}
+      {{- $id := $name -}}
+      {{- if hasKey $volumeNames $name -}}
+        {{- $id = printf "%s-%s" $name (sha256sum (toJson $volumeNames) | trunc 10) -}}
+      {{- end -}}
+      {{- $_ := set $writable $id $path -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -157,6 +178,10 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            {{- range $name, $path := $writable }}
+            - name: {{ $name }}
+              mountPath: {{ $path }}
+            {{- end }}
             {{- if .Values.internalCA.existingSecret }}
             - name: internal-ca
               mountPath: /var/run/k8s-ai/internal-ca
@@ -171,6 +196,10 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       volumes:
+        {{- range $name, $path := $writable }}
+        - name: {{ $name }}
+          emptyDir: {}
+        {{- end }}
         {{- if .Values.internalCA.existingSecret }}
         - name: internal-ca
           secret:

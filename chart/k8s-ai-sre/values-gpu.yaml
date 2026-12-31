@@ -10,9 +10,9 @@ ollama:
   enabled: true
   gpuEnabled: true
   image:
-    repository: ollama/ollama
-    tag: "0.30.8"
-    digest: "sha256:05b6fe5143ed006d6d4abd39bdd575f962a5822bdf81e6fbb5e6894eb984ab9c"
+    repository: docker.io/mohankrishna999/k8s-ai-agent
+    tag: "0.40.26-ollama-gpu.1"
+    digest: "sha256:64cdb13cef1d3b48590a3966ecb088d427baf6a85272347a6d303e09a5a77d6d"
   resources:
     requests:
       cpu: "1"

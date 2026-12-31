@@ -1,5 +1,31 @@
 # k8s-ai-sre Helm chart
 
+## Ollama and values validation in 3.1.11
+
+Helm validates merged settings with `values.schema.json`. Use the CPU default for
+bundled Ollama or apply `-f values-gpu.yaml` last for NVIDIA CUDA. The GPU profile
+requires an available GPU, a compatible host driver and NVIDIA's Kubernetes
+device plugin. The agent and hook image require Linux amd64. Both Ollama
+images also include arm64 builds. Runtime tests covered amd64 only.
+
+Back up the release values and model volume before upgrading. Replace old
+Ollama and hook overrides with the new repository **and** digest. Review
+`helm get values` privately and merge site overrides onto the new defaults.
+Using `--reuse-values` can keep an old image. The same model volume now mounts
+at `/home/nonroot/.ollama`. Make sure its existing files are writable by
+group 65532 or the group allocated by the platform. If the CSI driver does
+not apply volume permissions, stop the writer and have the storage owner
+grant access offline before upgrading. Keep the backup until model loading
+is verified. The agent and model server default to read-only root filesystems.
+The agent uses emptyDir for /tmp and /home/sre/.cache unless you supply
+your own mounts there. Its Trivy cache lives under /data. Provision explicit
+mounts for any additional writable paths required by custom integrations. Air-gapped operators must
+mirror the agent, both hook references, the chosen Ollama image and models.
+
+The optional remote collector is built separately from source. Set its image
+field to your own built and verified registry reference before deployment.
+The Helm release does not deploy that collector.
+
 Deploys the K8s AI SRE platform on generic Kubernetes, Kind, minikube, EKS,
 AKS, GKE, RKE, RKE2, K3s, Rancher-managed clusters, bare metal, and OpenShift.
 
@@ -30,11 +56,11 @@ Public package:
 ```text
 Artifact Hub: https://artifacthub.io/packages/helm/k8s-ai-sre/k8s-ai-sre
 Chart:        oci://registry-1.docker.io/mohankrishna999/k8s-ai-sre
-Chart version: 3.1.10
-Image:        docker.io/mohankrishna999/k8s-ai-agent:3.1.10
+Chart version: 3.1.11
+Image:        docker.io/mohankrishna999/k8s-ai-agent:3.1.11
 ```
 
-Chart 3.1.10 installs the 3.1.10 agent. Helper images use their own pinned digests.
+Chart 3.1.11 installs the 3.1.11 agent. Helper images use their own pinned digests.
 The hardened application image now uses the exact chart version as its tag.
 The bundled Helm CLI moves from 4.2.4 to 4.3.3 to address CVE-2026-63308.
 For earlier releases, keep their original image tags. Validate authentication,
@@ -48,9 +74,9 @@ Set common variables:
 
 ```bash
 export CHART_REF=oci://registry-1.docker.io/mohankrishna999/k8s-ai-sre
-export CHART_VERSION=3.1.10
+export CHART_VERSION=3.1.11
 export IMAGE_REPOSITORY=docker.io/mohankrishna999/k8s-ai-agent
-export IMAGE_TAG=3.1.10
+export IMAGE_TAG=3.1.11
 export RELEASE=sre
 export NAMESPACE=ai
 ```
@@ -152,9 +178,9 @@ the selected profile.
 
 ```bash
 export CHART_REF=oci://registry-1.docker.io/mohankrishna999/k8s-ai-sre
-export CHART_VERSION=3.1.10
+export CHART_VERSION=3.1.11
 export IMAGE_REPOSITORY=docker.io/mohankrishna999/k8s-ai-agent
-export IMAGE_TAG=3.1.10
+export IMAGE_TAG=3.1.11
 export RELEASE=sre
 export NAMESPACE=ai
 ```
@@ -246,18 +272,18 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -f ./chart/k8s-ai-sre/values-eks.yaml \
   --set profile=prod-eks \
   --set image.repository=registry.example.com/k8s-ai-agent \
-  --set image.tag=3.1.10
+  --set image.tag=3.1.11
 ```
 
 ## Quick Start
 
 ```bash
-docker build -t k8s-ai-agent:3.1.10 ./app
+docker build -t k8s-ai-agent:3.1.11 ./app
 
 helm upgrade --install sre ./chart/k8s-ai-sre \
   -n ai --create-namespace \
   --set image.repository=k8s-ai-agent \
-  --set image.tag=3.1.10
+  --set image.tag=3.1.11
 ```
 
 The default profile deploys:
@@ -275,8 +301,8 @@ hook.
 ## Kind
 
 ```bash
-docker build -t k8s-ai-agent:3.1.10 ./app
-kind load docker-image k8s-ai-agent:3.1.10 --name aiops-demo
+docker build -t k8s-ai-agent:3.1.11 ./app
+kind load docker-image k8s-ai-agent:3.1.11 --name aiops-demo
 
 helm upgrade --install sre ./chart/k8s-ai-sre \
   -n ai --create-namespace \
@@ -293,7 +319,7 @@ kubectl -n ai port-forward svc/sre-k8s-ai-sre 8000:8000
 
 ```bash
 eval $(minikube docker-env)
-docker build -t k8s-ai-agent:3.1.10 ./app
+docker build -t k8s-ai-agent:3.1.11 ./app
 
 helm upgrade --install sre ./chart/k8s-ai-sre \
   -n ai --create-namespace \
@@ -314,7 +340,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -n ai --create-namespace \
   -f ./chart/k8s-ai-sre/values-openshift.yaml \
   --set image.repository=quay.io/example/k8s-ai-agent \
-  --set image.tag=3.1.10
+  --set image.tag=3.1.11
 
 oc get route -n ai
 ```
@@ -383,7 +409,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -f ./chart/k8s-ai-sre/values-eks.yaml \
   --set profile=prod-eks \
   --set image.repository=<account>.dkr.ecr.<region>.amazonaws.com/k8s-ai-agent \
-  --set image.tag=3.1.10
+  --set image.tag=3.1.11
 ```
 
 The EKS profile sets `platform.target=eks`, uses `gp.` as the PVC storage
@@ -399,7 +425,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -f ./chart/k8s-ai-sre/values-aks.yaml \
   --set profile=prod-aks \
   --set image.repository=<registry>.azurecr.io/k8s-ai-agent \
-  --set image.tag=3.1.10
+  --set image.tag=3.1.11
 ```
 
 The AKS profile sets `platform.target=aks`, uses `managed-csi` as the PVC
@@ -414,7 +440,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -f ./chart/k8s-ai-sre/values-gke.yaml \
   --set profile=prod-gke \
   --set image.repository=<region>-docker.pkg.dev/<project>/<repo>/k8s-ai-agent \
-  --set image.tag=3.1.10
+  --set image.tag=3.1.11
 ```
 
 ## RKE, RKE2, K3s, Rancher, Bare Metal, Custom
@@ -428,7 +454,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -f ./chart/k8s-ai-sre/values-prod.yaml \
   -f ./chart/k8s-ai-sre/${PROFILE} \
   --set image.repository=registry.example.com/k8s-ai-agent \
-  --set image.tag=3.1.10
+  --set image.tag=3.1.11
 ```
 
 Use `values-k.s.yaml` for K.s local-path storage. Bare-metal and custom
@@ -478,8 +504,8 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
 Mirror or preload these images:
 
 - Application image from `image.repository:image.tag`
-- `ollama/ollama:<tag>` when `ollama.enabled=true`
-- `docker.io/mohankrishna999/k8s-ai-agent@sha256:1294eeae3cbf0d6d84cad5136e964641a13ce95f84f3102ee6cfa569334afac9` for Helm test and model pull hook (chart 3.1.10)
+- `docker.io/mohankrishna999/k8s-ai-agent` with the CPU or CUDA Ollama digest when `ollama.enabled=true`
+- `docker.io/mohankrishna999/k8s-ai-agent@sha256:1f6a7f82997b2e21c47e8b692ea617472d3c2419e5b2794a9aaf21bc89b194fd` for Helm test and model pull hook (chart 3.1.11)
 
 Then disable online model pull:
 
@@ -500,7 +526,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
 | `profile` | `default` | Install profile label |
 | `platform.target` | `generic` | Platform metadata and platform-aware behavior |
 | `image.repository` | `docker.io/mohankrishna999/k8s-ai-agent` | Override to `k8s-ai-agent` for kind-loaded local images |
-| `image.tag` | `3.1.10` | Pinned default agent image |
+| `image.tag` | `3.1.11` | Pinned default agent image |
 | `config.ollamaModel` | `qwen3:8b` | Model used by bundled or external Ollama |
 | `config.ollamaUrl` | bundled service URL | Set external Ollama URL when `ollama.enabled=false` |
 | `config.llm.profileRoutingEnabled` | `false` | Enables one-pod task routing across named LLM profiles |

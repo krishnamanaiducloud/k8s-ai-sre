@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Image = "k8s-ai-agent:3.1.10",
+    [string]$Image = "k8s-ai-agent:3.1.11",
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$DockerArguments
 )

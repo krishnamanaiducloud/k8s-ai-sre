@@ -12592,7 +12592,7 @@ const MultiClusterPage = () => {
   const [connMode,setConnMode] = useState(canImport?'kubeconfig':'context'); // kubeconfig | api | agent
   const [kubeconfigYaml,setKubeconfigYaml] = useState('');
   const [apiForm,setApiForm] = useState({api_server:'',bearer_token:'',ca_cert_b64:'',insecure_skip_tls_verify:false});
-  const [agentForm,setAgentForm] = useState({central_url:window.location.origin,agent_token:'',namespace:'ai-sre',image:'mohankrishna999/k8s-ai-remote-agent:3.1.10-hardened',collect_interval:60});
+  const [agentForm,setAgentForm] = useState({central_url:window.location.origin,agent_token:'',namespace:'ai-sre',image:'mohankrishna999/k8s-ai-remote-agent:3.1.11-hardened',collect_interval:60});
   const [installManifest,setInstallManifest] = useState(null);
   const formSeq=useRef(0), resettingForm=useRef(false);
   useEffect(()=>{
@@ -12921,7 +12921,7 @@ kubectl create token ai-sre -n kube-system --duration=8760h`}</pre>
                   <div><label className="text-slate-400 block mb-1">Collect Interval (s)</label>
                     <input aria-label="Collection interval in seconds" type="number" min="1" step="1" value={agentForm.collect_interval} onChange={e=>setAgentForm({...agentForm,collect_interval:e.target.value})}/></div>
                   <div><label className="text-slate-400 block mb-1">Image</label>
-                    <input value={agentForm.image} onChange={e=>setAgentForm({...agentForm,image:e.target.value})} placeholder="mohankrishna999/k8s-ai-remote-agent:3.1.10-hardened"/></div>
+                    <input value={agentForm.image} onChange={e=>setAgentForm({...agentForm,image:e.target.value})} placeholder="mohankrishna999/k8s-ai-remote-agent:3.1.11-hardened"/></div>
                 </div>
                 <button onClick={generateInstallManifest} disabled={!canConnect||regBusy||!regForm.name.trim()}
                   className="btn-primary w-full text-xs flex items-center justify-center gap-2">

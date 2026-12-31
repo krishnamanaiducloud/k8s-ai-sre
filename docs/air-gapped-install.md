@@ -28,7 +28,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -f chart/k8s-ai-sre/values-production.yaml \
   -f chart/k8s-ai-sre/values-airgapped.yaml \
   --set image.repository=registry.internal/k8s-ai-agent \
-  --set image.tag=3.1.10
+  --set image.tag=3.1.11
 ```
 
 ## Ollama

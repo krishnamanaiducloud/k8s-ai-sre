@@ -1,7 +1,7 @@
 # Kind profile for the blessed local demo:
 #   cluster: aiops-demo
 #   namespace: ai
-#   image: k8s-ai-agent:3.1.10 loaded into kind
+#   image: k8s-ai-agent:3.1.11 loaded into kind
 # Demo-only: auth and NetworkPolicy stay relaxed so a laptop demo is fast.
 
 profile: kind
@@ -13,7 +13,7 @@ rbac:
 
 image:
   repository: k8s-ai-agent
-  tag: "3.1.10"
+  tag: "3.1.11"
   pullPolicy: IfNotPresent
 
 service:

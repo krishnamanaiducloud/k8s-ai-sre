@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.14
 #
 # K8s AI SRE production image.
 #
@@ -15,7 +15,7 @@
 
 ARG PYTHON_RUNTIME_IMAGE=python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 ARG PYTHON_FULL_IMAGE=python:3.12-slim
-ARG APP_VERSION=3.1.10
+ARG APP_VERSION=3.1.11
 
 FROM ${PYTHON_RUNTIME_IMAGE} AS browser-assets
 COPY static/ /ui/
@@ -168,11 +168,11 @@ COPY --from=kubectl-builder /out/kubectl /usr/local/bin/kubectl
 
 ARG CACHEBUST=1
 WORKDIR /app
-COPY *.py k8s-remote-agent.yaml /app/
-COPY routers/ /app/routers/
-COPY pipeline_factory/ /app/pipeline_factory/
-COPY platform_blueprint_studio/ /app/platform_blueprint_studio/
-COPY --from=browser-assets /ui/ /app/static/
+COPY --chmod=u=rwX,go=rX *.py k8s-remote-agent.yaml /app/
+COPY --chmod=u=rwX,go=rX routers/ /app/routers/
+COPY --chmod=u=rwX,go=rX pipeline_factory/ /app/pipeline_factory/
+COPY --chmod=u=rwX,go=rX platform_blueprint_studio/ /app/platform_blueprint_studio/
+COPY --chmod=u=rwX,go=rX --from=browser-assets /ui/ /app/static/
 
 LABEL maintainer="AI SRE Platform" description="Kubernetes AI SRE Agent - hardened core runtime"
 ARG APP_VERSION

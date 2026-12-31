@@ -133,7 +133,7 @@ spec:
             sizeLimit: 16Mi
       containers:
         - name: remote-agent
-          image: docker.io/mohankrishna999/k8s-ai-remote-agent:3.1.10-hardened
+          image: docker.io/mohankrishna999/k8s-ai-remote-agent:3.1.11-hardened
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -172,7 +172,7 @@ spec:
 ---
 # Build & deploy instructions:
 #
-#   docker build -f Dockerfile.remote-agent -t ai-sre-remote-agent:3.1.10-hardened .
+#   docker build -f Dockerfile.remote-agent -t ai-sre-remote-agent:3.1.11-hardened .
 #
 #   # Update the image field above to point to your registry, then:
 #   kubectl apply -f k8s-remote-agent.yaml

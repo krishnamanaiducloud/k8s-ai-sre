@@ -1,7 +1,7 @@
 KIND_CLUSTER ?= aiops-demo
 NAMESPACE ?= ai
 RELEASE ?= sre
-IMAGE ?= k8s-ai-agent:3.1.10
+IMAGE ?= k8s-ai-agent:3.1.11
 BASE_URL ?= http://localhost:8800
 SCANNER_BUILD_ARGS ?= --build-arg INSTALL_TRIVY=1
 

@@ -10,16 +10,16 @@ Helm OCI chart:
 oci://registry-1.docker.io/mohankrishna999/k8s-ai-sre
 
 Application image:
-docker.io/mohankrishna999/k8s-ai-agent:3.1.10
+docker.io/mohankrishna999/k8s-ai-agent:3.1.11
 ```
 
 Set common shell variables:
 
 ```bash
 export CHART_REF=oci://registry-1.docker.io/mohankrishna999/k8s-ai-sre
-export CHART_VERSION=3.1.10
+export CHART_VERSION=3.1.11
 export IMAGE_REPOSITORY=docker.io/mohankrishna999/k8s-ai-agent
-export IMAGE_TAG=3.1.10
+export IMAGE_TAG=3.1.11
 export RELEASE=sre
 export NAMESPACE=ai
 ```
@@ -499,8 +499,8 @@ helm upgrade --install "$RELEASE" "$CHART_REF" \
 Mirror these images first:
 
 ```text
-docker.io/mohankrishna999/k8s-ai-agent:3.1.10
-docker.io/ollama/ollama@sha256:05b6fe5143ed006d6d4abd39bdd575f962a5822bdf81e6fbb5e6894eb984ab9c
+docker.io/mohankrishna999/k8s-ai-agent:3.1.11
+docker.io/mohankrishna999/k8s-ai-agent@sha256:64cdb13cef1d3b48590a3966ecb088d427baf6a85272347a6d303e09a5a77d6d
 cgr.dev/chainguard/curl@sha256:01d872228788f6fd15d76e88d97443396fe2d626b9c9c64fdded1a2bec030bf3
 ```
 
@@ -514,7 +514,7 @@ helm upgrade --install "$RELEASE" "$CHART_REF" \
   -f k8s-ai-sre/values-prod.yaml \
   -f k8s-ai-sre/values-airgapped.yaml \
   --set image.repository=registry.local/k8s-ai-agent \
-  --set image.tag=3.1.10 \
+  --set image.tag=3.1.11 \
   --set ollama.image.repository=registry.local/ollama \
   --set tests.image.repository=registry.local/curl \
   --set ollama.modelPull.enabled=false

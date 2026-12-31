@@ -1,0 +1,1881 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "k8s-ai-sre chart values",
+  "type": "object",
+  "properties": {
+    "namespaceOverride": {
+      "type": "string"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "platform": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "boolean"
+        }
+      },
+      "description": "Cluster platform settings."
+    },
+    "commonLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "commonAnnotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podAnnotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(|sha256:[0-9a-f]{64})$",
+          "description": "Optional immutable SHA-256 image digest."
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        },
+        "pullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "description": "Container image selection. A nonempty digest takes precedence over the tag."
+    },
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Desired replicas when autoscaling is disabled."
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "automountServiceAccountToken": {
+          "type": "boolean"
+        }
+      },
+      "description": "Service account creation and configuration."
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "scope": {
+          "enum": [
+            "namespace",
+            "cluster"
+          ]
+        },
+        "readSecrets": {
+          "type": "boolean"
+        },
+        "extraRules": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "description": "Permissions for the service account. Use namespace scope where supported."
+    },
+    "deployment": {
+      "type": "object",
+      "properties": {
+        "revisionHistoryLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "strategy": {
+          "type": "object"
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "runtimeClassName": {
+          "type": "string"
+        },
+        "schedulerName": {
+          "type": "string"
+        },
+        "dnsPolicy": {
+          "type": "string"
+        },
+        "dnsConfig": {
+          "type": "object"
+        },
+        "hostAliases": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "topologySpreadConstraints": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "extraEnv": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "valueFrom": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "extraEnvFrom": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "extraVolumeMounts": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "extraVolumes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "initContainers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "sidecars": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "description": "Pod scheduling and deployment overrides."
+    },
+    "internalCA": {
+      "type": "object",
+      "properties": {
+        "existingSecret": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "description": "Trusted internal CA certificate from an existing Secret."
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "ollamaUrl": {
+          "type": "string"
+        },
+        "ollamaModel": {
+          "type": "string"
+        },
+        "generic": {
+          "type": "object",
+          "properties": {
+            "ollamaModel": {
+              "type": "string"
+            },
+            "profileFastPath": {
+              "type": "boolean"
+            },
+            "maxInputChars": {
+              "type": "integer"
+            },
+            "budgetSeconds": {
+              "type": "integer"
+            },
+            "repairEnabled": {
+              "type": "boolean"
+            },
+            "numPredict": {
+              "type": "integer"
+            },
+            "numCtx": {
+              "type": "integer"
+            },
+            "readTimeout": {
+              "type": "integer"
+            },
+            "queueTimeout": {
+              "type": "integer"
+            },
+            "retries": {
+              "type": "integer"
+            },
+            "temperature": {
+              "type": "number"
+            },
+            "llmEnabled": {
+              "type": "boolean"
+            },
+            "strictFacts": {
+              "type": "boolean"
+            }
+          }
+        },
+        "ollamaKeepAlive": {
+          "type": "string"
+        },
+        "llm": {
+          "type": "object",
+          "properties": {
+            "retries": {
+              "type": "integer"
+            },
+            "connectTimeout": {
+              "type": "integer"
+            },
+            "readTimeout": {
+              "type": "integer"
+            },
+            "totalBudget": {
+              "type": "integer"
+            },
+            "analyzeTimeout": {
+              "type": "integer"
+            },
+            "maxConcurrent": {
+              "type": "integer"
+            },
+            "numThread": {
+              "type": "integer"
+            },
+            "operationalEnabled": {
+              "type": "boolean"
+            },
+            "numPredict": {
+              "type": "integer"
+            },
+            "numCtx": {
+              "type": "integer"
+            },
+            "dailyTokenBudget": {
+              "type": "integer"
+            },
+            "routingEnabled": {
+              "type": "boolean"
+            },
+            "profileRoutingEnabled": {
+              "type": "boolean"
+            },
+            "defaultProfile": {
+              "type": "string"
+            },
+            "modelProfiles": {
+              "type": "object",
+              "properties": {
+                "default": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "taskTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "operational": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "taskTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "generic": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "taskTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "rag": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "taskTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "code": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "taskTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "taskProfileMap": {
+              "type": "object",
+              "properties": {
+                "default": {
+                  "type": "string"
+                },
+                "quick_summary": {
+                  "type": "string"
+                },
+                "generic": {
+                  "type": "string"
+                },
+                "incident_rca": {
+                  "type": "string"
+                },
+                "kubernetes_rca": {
+                  "type": "string"
+                },
+                "remediation": {
+                  "type": "string"
+                },
+                "rag": {
+                  "type": "string"
+                },
+                "large_document_analysis": {
+                  "type": "string"
+                },
+                "code_generation": {
+                  "type": "string"
+                }
+              }
+            },
+            "extraModels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "externalLlm": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "baseUrl": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "requireApiKey": {
+              "type": "boolean"
+            },
+            "timeout": {
+              "type": "integer"
+            },
+            "maxTokens": {
+              "type": "integer"
+            },
+            "temperature": {
+              "type": "number"
+            }
+          }
+        },
+        "rag": {
+          "type": "object",
+          "properties": {
+            "storePath": {
+              "type": "string"
+            },
+            "collection": {
+              "type": "string"
+            },
+            "topK": {
+              "type": "integer"
+            },
+            "defaultProfile": {
+              "type": "string"
+            },
+            "profiles": {
+              "type": "object",
+              "properties": {
+                "runbooks": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "topK": {
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "incidents": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "topK": {
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "architecture": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "topK": {
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "autoSeed": {
+              "type": "boolean"
+            },
+            "confluence": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "user": {
+                  "type": "string"
+                },
+                "spaces": {
+                  "type": "string"
+                },
+                "labels": {
+                  "type": "string"
+                },
+                "pageIds": {
+                  "type": "string"
+                },
+                "cql": {
+                  "type": "string"
+                },
+                "maxPages": {
+                  "type": "integer"
+                },
+                "chunkSize": {
+                  "type": "integer"
+                },
+                "chunkOverlap": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "logFormat": {
+          "type": "string"
+        },
+        "logLevel": {
+          "type": "string"
+        },
+        "corsAllowOrigins": {
+          "type": "string"
+        },
+        "audit": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "backend": {
+              "type": "string"
+            },
+            "dbPath": {
+              "type": "string"
+            },
+            "databaseUrlSecretName": {
+              "type": "string"
+            },
+            "databaseUrlSecretKey": {
+              "type": "string"
+            },
+            "retentionDays": {
+              "type": "integer"
+            },
+            "strict": {
+              "type": "boolean"
+            },
+            "maxMetadataChars": {
+              "type": "integer"
+            }
+          }
+        },
+        "features": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "string"
+            },
+            "mainEnabled": {
+              "type": "boolean"
+            },
+            "advancedEnabled": {
+              "type": "boolean"
+            },
+            "labsEnabled": {
+              "type": "boolean"
+            },
+            "overridesJson": {
+              "type": "string"
+            }
+          }
+        },
+        "prometheusUrl": {
+          "type": "string"
+        },
+        "prometheusTimeout": {
+          "type": "integer"
+        },
+        "lokiUrl": {
+          "type": "string"
+        },
+        "grafanaUrl": {
+          "type": "string"
+        },
+        "grafanaTimeout": {
+          "type": "integer"
+        },
+        "jaegerUrl": {
+          "type": "string"
+        },
+        "tempoUrl": {
+          "type": "string"
+        },
+        "otelCollectorUrl": {
+          "type": "string"
+        },
+        "otelExporterOtlpEndpoint": {
+          "type": "string"
+        },
+        "elastic": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "index": {
+              "type": "string"
+            },
+            "verifySsl": {
+              "type": "boolean"
+            }
+          }
+        },
+        "splunk": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "index": {
+              "type": "string"
+            },
+            "verifySsl": {
+              "type": "boolean"
+            }
+          }
+        },
+        "serviceMesh": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
+        "backstage": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "catalogUrl": {
+              "type": "string"
+            }
+          }
+        },
+        "rightSizing": {
+          "type": "object",
+          "properties": {
+            "window": {
+              "type": "string"
+            },
+            "step": {
+              "type": "string"
+            },
+            "targetQuantile": {
+              "type": "number"
+            },
+            "lowerQuantile": {
+              "type": "number"
+            },
+            "upperQuantile": {
+              "type": "number"
+            },
+            "cpuMargin": {
+              "type": "number"
+            },
+            "memMargin": {
+              "type": "number"
+            },
+            "minCpuM": {
+              "type": "integer"
+            },
+            "minMemMi": {
+              "type": "integer"
+            },
+            "namespaceLabel": {
+              "type": "string"
+            },
+            "includeNamespaces": {
+              "type": "string"
+            },
+            "excludeNamespaces": {
+              "type": "string"
+            },
+            "excludeContainers": {
+              "type": "string"
+            },
+            "cpuUsdPerCoreHour": {
+              "type": "number"
+            },
+            "memUsdPerGbHour": {
+              "type": "number"
+            }
+          }
+        },
+        "autoRcaEnabled": {
+          "type": "boolean"
+        },
+        "slackWebhookUrl": {
+          "type": "string"
+        },
+        "teamsWebhookUrl": {
+          "type": "string"
+        },
+        "pagerdutyRoutingKey": {
+          "type": "string"
+        },
+        "servicenow": {
+          "type": "object",
+          "properties": {
+            "instance": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "user": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string"
+            },
+            "table": {
+              "type": "string"
+            }
+          }
+        },
+        "anomaly": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "contamination": {
+              "type": "number"
+            },
+            "intervalSec": {
+              "type": "integer"
+            }
+          }
+        },
+        "remediation": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "dryRun": {
+              "type": "boolean"
+            },
+            "cooldownMin": {
+              "type": "integer"
+            },
+            "maxPerHour": {
+              "type": "integer"
+            },
+            "nsWhitelist": {
+              "type": "string"
+            }
+          }
+        },
+        "argocd": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "token": {
+              "type": "string"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
+        "finops": {
+          "type": "object",
+          "properties": {
+            "nodeCostUsdPerHour": {
+              "type": "number"
+            },
+            "nodeCostMap": {
+              "type": "string"
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "readonlyOpen": {
+              "type": "boolean"
+            },
+            "sessionTtlSeconds": {
+              "type": "integer"
+            },
+            "trustedProxyHeaders": {
+              "type": "boolean"
+            },
+            "defaultRole": {
+              "type": "string"
+            },
+            "rolePermissionsJson": {
+              "type": "string"
+            },
+            "groupRoleMapJson": {
+              "type": "string"
+            },
+            "routePoliciesJson": {
+              "type": "string"
+            },
+            "oidc": {
+              "type": "object",
+              "properties": {
+                "issuerUrl": {
+                  "type": "string"
+                },
+                "jwksUrl": {
+                  "type": "string"
+                },
+                "audience": {
+                  "type": "string"
+                },
+                "algorithms": {
+                  "type": "string"
+                },
+                "usernameClaim": {
+                  "type": "string"
+                },
+                "emailClaim": {
+                  "type": "string"
+                },
+                "roleClaim": {
+                  "type": "string"
+                },
+                "groupsClaim": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "rateLimit": {
+          "type": "object",
+          "properties": {
+            "perIpPerMin": {
+              "type": "integer"
+            },
+            "perTokenPerMin": {
+              "type": "integer"
+            },
+            "burst": {
+              "type": "integer"
+            },
+            "exemptPaths": {
+              "type": "string"
+            }
+          }
+        },
+        "maxPromptChars": {
+          "type": "integer"
+        },
+        "trivy": {
+          "type": "object",
+          "properties": {
+            "dockerHubMirror": {
+              "type": "string"
+            },
+            "insecure": {
+              "type": "boolean"
+            }
+          }
+        },
+        "security": {
+          "type": "object",
+          "properties": {
+            "insecureDemoMode": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "description": "Application configuration. Use secret references for credentials."
+    },
+    "auth": {
+      "type": "object",
+      "properties": {
+        "existingSecret": {
+          "type": "string"
+        },
+        "adminToken": {
+          "type": "string"
+        },
+        "viewerToken": {
+          "type": "string"
+        },
+        "sessionSecret": {
+          "type": "string"
+        },
+        "serviceTokensJson": {
+          "type": "string"
+        }
+      },
+      "description": "Authentication and authorization settings."
+    },
+    "integrations": {
+      "type": "object",
+      "properties": {
+        "existingSecret": {
+          "type": "string"
+        },
+        "createSecret": {
+          "type": "boolean"
+        },
+        "secret": {
+          "type": "object",
+          "properties": {
+            "prometheusToken": {
+              "type": "string"
+            },
+            "grafanaToken": {
+              "type": "string"
+            },
+            "grafanaUser": {
+              "type": "string"
+            },
+            "grafanaPass": {
+              "type": "string"
+            },
+            "argocdToken": {
+              "type": "string"
+            },
+            "elasticApiKey": {
+              "type": "string"
+            },
+            "elasticUser": {
+              "type": "string"
+            },
+            "elasticPass": {
+              "type": "string"
+            },
+            "splunkToken": {
+              "type": "string"
+            },
+            "splunkUser": {
+              "type": "string"
+            },
+            "splunkPass": {
+              "type": "string"
+            },
+            "confluenceUser": {
+              "type": "string"
+            },
+            "confluenceToken": {
+              "type": "string"
+            },
+            "externalLlmApiKey": {
+              "type": "string"
+            },
+            "slackWebhookUrl": {
+              "type": "string"
+            },
+            "teamsWebhookUrl": {
+              "type": "string"
+            },
+            "pagerdutyRoutingKey": {
+              "type": "string"
+            },
+            "servicenowUser": {
+              "type": "string"
+            },
+            "servicenowPassword": {
+              "type": "string"
+            },
+            "backstageToken": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "requests": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+          },
+          "properties": {
+            "cpu": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+            },
+            "memory": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+          },
+          "properties": {
+            "cpu": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+            },
+            "memory": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+            }
+          }
+        }
+      },
+      "description": "Pod resource requests and limits."
+    },
+    "probes": {
+      "type": "object",
+      "properties": {
+        "startup": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "initialDelaySeconds": {
+              "type": "integer"
+            },
+            "periodSeconds": {
+              "type": "integer"
+            },
+            "timeoutSeconds": {
+              "type": "integer"
+            },
+            "failureThreshold": {
+              "type": "integer"
+            }
+          }
+        },
+        "readiness": {
+          "type": "object",
+          "properties": {
+            "initialDelaySeconds": {
+              "type": "integer"
+            },
+            "periodSeconds": {
+              "type": "integer"
+            },
+            "timeoutSeconds": {
+              "type": "integer"
+            },
+            "failureThreshold": {
+              "type": "integer"
+            }
+          }
+        },
+        "liveness": {
+          "type": "object",
+          "properties": {
+            "initialDelaySeconds": {
+              "type": "integer"
+            },
+            "periodSeconds": {
+              "type": "integer"
+            },
+            "timeoutSeconds": {
+              "type": "integer"
+            },
+            "failureThreshold": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "appProtocol": {
+          "type": "string"
+        },
+        "loadBalancerIP": {
+          "type": "string"
+        },
+        "loadBalancerSourceRanges": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "externalTrafficPolicy": {
+          "type": "string"
+        },
+        "internalTrafficPolicy": {
+          "type": "string"
+        },
+        "uiNodePort": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "minAvailable": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]+%?$"
+            }
+          ]
+        }
+      },
+      "description": "Availability requirements for voluntary disruptions."
+    },
+    "podSecurityContext": {
+      "type": "object",
+      "properties": {
+        "runAsNonRoot": {
+          "type": "boolean"
+        },
+        "runAsUser": {
+          "type": "integer"
+        },
+        "seccompProfile": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "description": "Pod-level Kubernetes security settings."
+    },
+    "securityContext": {
+      "type": "object",
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "type": "boolean"
+        },
+        "readOnlyRootFilesystem": {
+          "type": "boolean"
+        },
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "drop": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "description": "Container-level Kubernetes security settings."
+    },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "tolerations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "pvc": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+            },
+            "storageClass": {
+              "type": "string"
+            },
+            "accessMode": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "description": "Storage class and claim settings."
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "ingressNamespaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "egress": {
+          "type": "object",
+          "properties": {
+            "dns": {
+              "type": "boolean"
+            },
+            "kubernetesApi": {
+              "type": "boolean"
+            },
+            "kubernetesApiTargets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ip": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "port"
+                ]
+              }
+            },
+            "ollama": {
+              "type": "object",
+              "properties": {
+                "namespace": {
+                  "type": "string"
+                },
+                "podLabel": {
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "prometheus": {
+              "type": "object",
+              "properties": {
+                "namespace": {
+                  "type": "string"
+                },
+                "podLabel": {
+                  "type": "object",
+                  "properties": {
+                    "app.kubernetes.io/name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "extra": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "description": "Ingress and egress rules for this release."
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "podMonitor": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "interval": {
+              "type": "string"
+            },
+            "scrapeTimeout": {
+              "type": "string"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "prometheusRule": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "pathType": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tls": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "description": "HTTP ingress configuration."
+    },
+    "openshift": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "randomUidCompatible": {
+          "type": "boolean"
+        },
+        "scc": {
+          "type": "object",
+          "properties": {
+            "createRoleBinding": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "route": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "termination": {
+                  "type": "string"
+                },
+                "insecureEdgeTerminationPolicy": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "autoscaling": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "minReplicas": {
+          "type": "integer"
+        },
+        "maxReplicas": {
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "type": "integer"
+        },
+        "targetMemoryUtilizationPercentage": {
+          "type": "integer"
+        }
+      }
+    },
+    "ollama": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^(|sha256:[0-9a-f]{64})$",
+              "description": "Optional immutable SHA-256 image digest."
+            },
+            "pullPolicy": {
+              "type": "string",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          },
+          "description": "Use the GPU profile for NVIDIA CUDA workloads. Override the digest when mirroring an image."
+        },
+        "numParallel": {
+          "type": "integer"
+        },
+        "maxLoadedModels": {
+          "type": "integer"
+        },
+        "gpuEnabled": {
+          "type": "boolean",
+          "description": "Enable GPU environment settings. Select a CUDA-capable image and request NVIDIA resources."
+        },
+        "readinessProbe": {
+          "type": "boolean"
+        },
+        "resources": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+              },
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "number",
+                    "string"
+                  ],
+                  "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+                },
+                "memory": {
+                  "type": [
+                    "number",
+                    "string"
+                  ],
+                  "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+                }
+              }
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+              },
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "number",
+                    "string"
+                  ],
+                  "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+                },
+                "memory": {
+                  "type": [
+                    "number",
+                    "string"
+                  ],
+                  "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+                }
+              }
+            }
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "size": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Kubernetes resource quantity, for example 250m, 512Mi or 1."
+            },
+            "storageClass": {
+              "type": "string"
+            }
+          },
+          "description": "Persistent storage for the model cache and Ollama state."
+        },
+        "modelPull": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "warmupEnabled": {
+              "type": "boolean"
+            },
+            "warmupTimeoutSeconds": {
+              "type": "integer"
+            },
+            "image": {
+              "type": "object",
+              "properties": {
+                "repository": {
+                  "type": "string"
+                },
+                "tag": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^(|sha256:[0-9a-f]{64})$",
+                  "description": "Optional immutable SHA-256 image digest."
+                },
+                "pullPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "Always",
+                    "IfNotPresent",
+                    "Never"
+                  ]
+                }
+              }
+            }
+          },
+          "description": "Helm hook that downloads configured models."
+        },
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "extraEnv": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "valueFrom": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "description": "Optional in-cluster model server and post-install model download."
+    },
+    "tests": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^(|sha256:[0-9a-f]{64})$",
+              "description": "Optional immutable SHA-256 image digest."
+            },
+            "pullPolicy": {
+              "type": "string",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          }
+        }
+      },
+      "description": "Helm connectivity test settings."
+    },
+    "extraObjects": {
+      "type": "array",
+      "items": {
+        "type": [
+          "object",
+          "string"
+        ]
+      },
+      "description": "Additional Kubernetes objects rendered with the release."
+    }
+  }
+}

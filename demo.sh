@@ -222,10 +222,10 @@ cmd_build() {
     error "kind not found."
     exit 1
   fi
-  info "Building image k8s-ai-agent:3.1.10..."
-  IMAGE=k8s-ai-agent:3.1.10 sh "$(dirname "$0")/app/build-image.sh"
+  info "Building image k8s-ai-agent:3.1.11..."
+  IMAGE=k8s-ai-agent:3.1.11 sh "$(dirname "$0")/app/build-image.sh"
   info "Loading into kind cluster '${KIND_CLUSTER_NAME}'..."
-  kind load docker-image k8s-ai-agent:3.1.10 --name "$KIND_CLUSTER_NAME"
+  kind load docker-image k8s-ai-agent:3.1.11 --name "$KIND_CLUSTER_NAME"
   success "Image loaded. Run ./demo.sh apply to deploy."
 }
 

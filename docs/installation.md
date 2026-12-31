@@ -9,8 +9,8 @@ Use `chart/k8s-ai-sre/values-kind.yaml`:
 
 ```bash
 kind create cluster --name aiops-demo --config kind-cluster.yaml
-docker build -t k8s-ai-agent:3.1.10 ./app
-kind load docker-image k8s-ai-agent:3.1.10 --name aiops-demo
+docker build -t k8s-ai-agent:3.1.11 ./app
+kind load docker-image k8s-ai-agent:3.1.11 --name aiops-demo
 helm upgrade --install sre ./chart/k8s-ai-sre -n ai --create-namespace -f chart/k8s-ai-sre/values-kind.yaml
 ```
 
@@ -24,7 +24,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -n ai --create-namespace \
   -f chart/k8s-ai-sre/values-prod.yaml \
   --set image.repository=<registry>/k8s-ai-agent \
-  --set image.tag=3.1.10 \
+  --set image.tag=3.1.11 \
   --set config.corsAllowOrigins=https://<pilot-host>
 ```
 

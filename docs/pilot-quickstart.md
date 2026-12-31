@@ -81,8 +81,8 @@ cluster.
 
 ```bash
 kind create cluster --name aiops-demo --config kind-cluster.yaml
-IMAGE=k8s-ai-agent:3.1.10 sh ./app/build-image.sh --build-arg INSTALL_TRIVY=1
-kind load docker-image k8s-ai-agent:3.1.10 --name aiops-demo
+IMAGE=k8s-ai-agent:3.1.11 sh ./app/build-image.sh --build-arg INSTALL_TRIVY=1
+kind load docker-image k8s-ai-agent:3.1.11 --name aiops-demo
 
 helm upgrade --install sre ./chart/k8s-ai-sre \
   -n ai --create-namespace \
@@ -109,7 +109,7 @@ helm upgrade --install sre ./chart/k8s-ai-sre \
   -n ai --create-namespace \
   -f chart/k8s-ai-sre/values-prod.yaml \
   --set image.repository=<registry>/k8s-ai-agent \
-  --set image.tag=3.1.10 \
+  --set image.tag=3.1.11 \
   --set config.corsAllowOrigins=https://<pilot-host>
 ```
 

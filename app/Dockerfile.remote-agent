@@ -64,7 +64,7 @@ RUN addgroup -S agent \
  && chown -R agent:agent /app
 FROM scratch
 COPY --from=remote-files / /
-LABEL maintainer="AI SRE Platform" description="Lightweight remote agent for multi-cluster signal collection" org.opencontainers.image.version="3.1.10"
+LABEL maintainer="AI SRE Platform" description="Lightweight remote agent for multi-cluster signal collection" org.opencontainers.image.version="3.1.11"
 ENV PATH=/opt/remote/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER agent
 
@@ -74,7 +74,7 @@ WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    REMOTE_AGENT_VERSION="3.1.10" \
+    REMOTE_AGENT_VERSION="3.1.11" \
     REMOTE_HEALTH_DIR="/tmp/ai-agent-health" \
     CENTRAL_AGENT_URL="http://central-agent:8000" \
     CLUSTER_NAME="" \

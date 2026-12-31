@@ -1,5 +1,15 @@
 # K8s AI SRE Platform
 
+## 3.1.11 release
+
+[Install the chart](chart/k8s-ai-sre/README.md) · [Review the four images](docs/release-3.1.11.md) · [Build the Ollama images](build/ollama/README.md)
+
+This release replaces both bundled Ollama runtimes and the curl helper.
+It adds Helm values validation and ensures the non-root agent can read its
+application files even when built from a private working directory.
+Check existing model volume permissions and remove stale digest overrides
+before upgrading. Production sign-off remains a separate review.
+
 ## 3.1.10 security release
 
 [Installation](chart/k8s-ai-sre/README.md) · [Security review](SECURITY-SCAN-NOTES.md) · [Release evidence](docs/release-3.1.10.md) · [Contributing](CONTRIBUTING.md)
@@ -236,8 +246,8 @@ clean local cluster:
 
 ```bash
 kind create cluster --name aiops-demo --config kind-cluster.yaml
-IMAGE=k8s-ai-agent:3.1.10 sh ./app/build-image.sh --build-arg INSTALL_TRIVY=1
-kind load docker-image k8s-ai-agent:3.1.10 --name aiops-demo
+IMAGE=k8s-ai-agent:3.1.11 sh ./app/build-image.sh --build-arg INSTALL_TRIVY=1
+kind load docker-image k8s-ai-agent:3.1.11 --name aiops-demo
 
 helm upgrade --install sre ./chart/k8s-ai-sre \
   -n ai --create-namespace \
@@ -294,8 +304,8 @@ vendor status and applicability decision with the release evidence. The
 optional full ML/RAG image is not part of this release.
 
 ```bash
-APP_VERSION=3.1.10
-CHART_VERSION=3.1.10
+APP_VERSION=3.1.11
+CHART_VERSION=3.1.11
 IMAGE=docker.io/mohankrishna999/k8s-ai-agent
 docker buildx build --pull --no-cache --build-arg APP_VERSION="$APP_VERSION" \
   --target runtime --load -t ${IMAGE}:${APP_VERSION} ./app
@@ -378,9 +388,9 @@ for 3.1.7 has not appeared yet; its refresh is asynchronous. The OCI chart
 signature is still pending: automatic approval review rejected access to the
 local DPAPI-protected signing passphrase during this publication.
 
-### Installing the 3.1.10 security release
+### Installing the 3.1.11 security release
 
-The chart and all four image variants use version `3.1.10`. The versions below refer to Linux amd64.
+The chart and agent use `3.1.11`. The model server and curl helper have separate immutable digests. The agent runs on Linux amd64.
 
 ```text
 Artifact Hub:
@@ -390,10 +400,10 @@ Helm chart:
 oci://registry-1.docker.io/mohankrishna999/k8s-ai-sre
 
 Application image:
-docker.io/mohankrishna999/k8s-ai-agent:3.1.10
+docker.io/mohankrishna999/k8s-ai-agent:3.1.11
 ```
 
-`k8s-ai-agent:3.1.10` is the runtime referenced by the 3.1.10 chart.
+`k8s-ai-agent:3.1.11` is the runtime referenced by the 3.1.11 chart.
 The image includes the app, Kubernetes diagnostics, auth/RBAC, integrations,
 `kubectl`, Helm, and Trivy. Optional local ML/RAG packages remain in the opt-in
 full image, which you can build with
@@ -403,12 +413,12 @@ Fast local standalone install, no repo clone required:
 
 ```bash
 helm upgrade --install sre oci://registry-1.docker.io/mohankrishna999/k8s-ai-sre \
-  --version 3.1.10 \
+  --version 3.1.11 \
   -n ai --create-namespace \
   --set profile=local-standalone \
   --set platform.target=kind \
   --set image.repository=docker.io/mohankrishna999/k8s-ai-agent \
-  --set image.tag=3.1.10 \
+  --set image.tag=3.1.11 \
   --set config.auth.enabled=false \
   --set service.uiNodePort.enabled=true \
   --set service.uiNodePort.port=30800 \
@@ -575,7 +585,7 @@ sh ./app/build-image.sh
 # .\app\build-image.ps1
 
 # Load it into kind (no registry needed)
-kind load docker-image k8s-ai-agent:3.1.10 --name aiops-demo
+kind load docker-image k8s-ai-agent:3.1.11 --name aiops-demo
 ```
 
 The image includes `kubectl` and Helm. For internal HTTPS endpoints, mount
@@ -707,19 +717,19 @@ oc -n ai get route
 ```bash
 # Log in to the internal registry
 oc registry login
-IMAGE=image-registry.openshift-image-registry.svc:5000/ai/k8s-ai-agent:3.1.10
+IMAGE=image-registry.openshift-image-registry.svc:5000/ai/k8s-ai-agent:3.1.11
 
 docker build -t $IMAGE ./app
 docker push $IMAGE
 
 # Update api-deployment.yaml image reference:
-sed -i "s|k8s-ai-agent:3.1.10|$IMAGE|g" app/api-deployment.yaml
+sed -i "s|k8s-ai-agent:3.1.11|$IMAGE|g" app/api-deployment.yaml
 ```
 
 **Option B — External registry (Quay.io / Docker Hub):**
 ```bash
-docker build -t quay.io/<org>/k8s-ai-agent:3.1.10 ./app
-docker push quay.io/<org>/k8s-ai-agent:3.1.10
+docker build -t quay.io/<org>/k8s-ai-agent:3.1.11 ./app
+docker push quay.io/<org>/k8s-ai-agent:3.1.11
 # Update image in api-deployment.yaml accordingly
 ```
 

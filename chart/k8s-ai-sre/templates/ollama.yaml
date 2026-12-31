@@ -27,22 +27,42 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+        {{- if and (ne .Values.platform.target "openshift") .Values.podSecurityContext }}
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        {{- end }}
       containers:
         - name: ollama
           image: "{{ include "k8s-ai-sre.imageRef" .Values.ollama.image }}"
           imagePullPolicy: {{ .Values.ollama.image.pullPolicy | default "IfNotPresent" }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - name: http
               containerPort: 11434
               protocol: TCP
           env:
+            - name: HOME
+              value: /home/nonroot
+            - name: OLLAMA_HOST
+              value: "0.0.0.0:11434"
+            - name: OLLAMA_MODELS
+              value: /home/nonroot/.ollama/models
             - name: OLLAMA_NUM_PARALLEL
               value: {{ .Values.ollama.numParallel | default 2 | quote }}
             - name: OLLAMA_MAX_LOADED_MODELS
               value: {{ .Values.ollama.maxLoadedModels | default 1 | quote }}
             {{- if .Values.ollama.gpuEnabled }}
-            - name: NVIDIA_VISIBLE_DEVICES
-              value: "all"
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
             {{- end }}
             {{- with .Values.ollama.extraEnv }}
             {{- toYaml . | nindent 12 }}
@@ -51,7 +71,9 @@ spec:
             {{- toYaml .Values.ollama.resources | nindent 12 }}
           volumeMounts:
             - name: ollama-data
-              mountPath: /root/.ollama
+              mountPath: /home/nonroot/.ollama
+            - name: tmp
+              mountPath: /tmp
           {{- if .Values.ollama.readinessProbe }}
           readinessProbe:
             httpGet:
@@ -61,6 +83,8 @@ spec:
             periodSeconds: 15
           {{- end }}
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: ollama-data
           {{- if .Values.ollama.persistence.enabled }}
           persistentVolumeClaim:

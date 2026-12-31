@@ -1,16 +1,15 @@
-# Minimal non-root helper for Helm connection tests and Ollama model pulls.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS packages
-ARG ALPINE_MIRROR=https://dl-cdn.alpinelinux.org
-RUN printf '%s/alpine/v3.24/main\n' "$ALPINE_MIRROR" > /tmp/repositories \
-    && apk --repositories-file /tmp/repositories --no-cache upgrade \
-    && apk --repositories-file /tmp/repositories --no-cache add curl ca-certificates-bundle \
-    && rm /tmp/repositories \
-    && curl --version && /bin/sh -ec 'test -r /etc/ssl/certs/ca-certificates.crt'
+# Only the Helm hooks require a POSIX shell, seq, sleep and HTTPS.
+FROM cgr.dev/chainguard/wolfi-base@sha256:c9fed9cbb8ca6037d15ebc1f6d5f04fbc19be26b558e8f678396a9ada2651f32 AS packages
+RUN mkdir -p /out/etc/apk && cp -r /etc/apk/keys /etc/apk/repositories /out/etc/apk/ && \
+    apk --no-cache --root /out --initdb --no-scripts add \
+      wolfi-baselayout ca-certificates-bundle libcurl-minimal=8.24.0-r0 curl=8.24.0-r0 \
+      dash-binsh=0.5.13.6-r0 coreutils=9.13-r0 && \
+    chroot /out /bin/sh -ec 'curl --version && test -s /etc/ssl/certs/ca-certificates.crt && seq 1 2 && sleep 0'
 
 FROM scratch
-COPY --from=packages / /
+COPY --from=packages /out/ /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 LABEL org.opencontainers.image.title="K8s AI SRE Helm curl helper" \
-      org.opencontainers.image.version="3.1.10-curl"
+      org.opencontainers.image.version="3.1.11-curl"
 USER 65532:65532
 ENTRYPOINT ["curl"]

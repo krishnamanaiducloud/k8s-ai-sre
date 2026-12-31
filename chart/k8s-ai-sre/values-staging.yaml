@@ -7,7 +7,7 @@ platform:
 replicaCount: 1
 
 image:
-  tag: "3.1.10"
+  tag: "3.1.11"
   pullPolicy: IfNotPresent
 
 persistence:
